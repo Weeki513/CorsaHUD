@@ -42,7 +42,7 @@ function M.finish(o)
   if o.damage then U.safe('damage end',Damage.finish,o) end
   o.damageFile=nil;o.damageError=nil;o.damageSegment=1
   Engineer.reset(o);Order.reset(o)
-  o.duel=nil;o.trainer=nil;o.coach=nil;o.book=nil;o.stint=nil;o.forecast=nil;o.garage=nil;o.setupDone=nil
+  o.duel=nil;o.trainer=nil;o.coach=nil;o.book=nil;o.stint=nil;o.forecast=nil;o.garage=nil;o.setupDone=nil;o.garageR3=nil
   Notices.release(o)
   Cache.clear(o)
   if o.rec then U.safe('close',R.close,o.rec) end

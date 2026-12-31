@@ -17,23 +17,36 @@ function ac.getSetupSpinners() return spin end
 function ac.isSetupAvailableToEdit() return true end
 function ac.setSetupSpinnerValue(k,v) spin[k].value=v;return true end
 function ac.getSetupSpinnerValue(k) return spin[k].value end
-s.isInMainMenu=true;c.speedKmh=0;c.lapCount=0
+s.isInMainMenu=true;s.isWindowForeground=true;c.speedKmh=0;c.lapCount=0
+local down=false
+ac.GamepadButton={RightThumb=128}
+function ac.isGamepadButtonPressed(id,key) return down and id==4 and key==128 end
+local function tap(a)
+  a.garage.shown=os.preciseClock()
+  G.prepare(a,s,c)
+  down=true;G.prepare(a,s,c)
+  s.time=s.time+115
+  down=false;G.prepare(a,s,c)
+  s.time=s.time+120;G.prepare(a,s,c)
+end
 local function setup()
   local g={code='M',fast={setup={FUEL=22,COMPOUND=0,CAMBER_LF=-16},abs=8,tc=1,psi={16,16,16,16}},
     gainN={5,5,4,3},offset={7,6,8,7}}
-  g.stable=g.fast -- Automatic geometry requires a stable series.
+  g.preset={values={CAMBER_LF=-16},n=3,ms=98001,mad=100}
   local b={query={tyre=1,code='M',targets={26,26,26,26}},data={tyres={['1']=g}}}
   return {settings={enabled=true,engineer=true,history=true,autoSetup=true},book=b}
 end
 local a=setup()
 G.prepare(a,s,c)
-assert(a.setupDone and a.garage and #a.garage.undo==5)
+assert(not a.setupDone and a.garage.choice and not a.garage.undo and spin.PRESSURE_LF.value==16)
+tap(a)
+assert(a.garage.confirmed and #a.garage.undo==5)
 assert(a.garage.initialPSI=='19 / 20 / 18 / 19' and spin.CAMBER_LF.value==-16)
 assert(spin.FUEL.value==30 and spin.COMPOUND.value==1 and spin.ABS.value==3 and spin.TRACTION_CONTROL.value==2)
 assert(G.apply(s,a.garage.undo,true))
 G.prepare(a,s,c);assert(spin.CAMBER_LF.value==-14 and spin.PRESSURE_LF.value==16)
-a=setup();a.book.data.tyres['1'].stable=nil
-G.prepare(a,s,c)
+a=setup();a.book.data.tyres['1'].preset=nil
+G.prepare(a,s,c);tap(a)
 assert(#a.garage.undo==4 and spin.CAMBER_LF.value==-14 and a.garage.initialPSI=='19 / 20 / 18 / 19')
 assert(G.apply(s,a.garage.undo,true))
 a=setup();a.book.loading=true;G.prepare(a,s,c)
@@ -82,4 +95,4 @@ for i=1,200 do t[i]=i*505 end
 assert(R.unpack(t,t[200])==t)
 t[148]=false
 assert(not R.unpack(t,t[200]))
-return 'OK automatic garage and undo, manual/online guards, fuel icon, PSI muted, heat lifespan, messages and references'
+return 'OK confirmed garage and undo, manual/online guards, fuel icon, PSI muted, heat lifespan, messages and references'

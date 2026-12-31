@@ -4,6 +4,7 @@ local U=require('ch_utils')
 local Book=require('ch_book')
 local Pressure=require('ch_pressure')
 local Tyres=require('ch_tyres')
+local Plan=require('ch_setup_plan')
 local G={}
 local names={'ПЛ','ПП','ЗЛ','ЗП'}
 local phases={warmup='прогрев',warming='холодные',ready='рабочая',hot='перегрев',cold='не прогрелась',unknown='нет диапазона',puncture='прокол',damage='повреждение подвески'}
@@ -19,25 +20,14 @@ local function spinners()
   end
   return list
 end
-local function writable(v,n)
-  return v and not v.readOnly and U.valid(n) and n==math.floor(n) and U.num(v.min) and U.num(v.max)
-    and n>=v.min and n<=v.max and ((n-v.min)%math.max(1,v.step or 1))==0
-end
+local writable=Plan.writable
+local category=Plan.category
 function G.can(s)
   local c=ac.getCar(0)
   return s and c and not s.isOnlineRace and not s.isReplayActive and not s.isReplayOnlyMode and not s.fixedSetup
-    and not c.isAIControlled and (s.isInMainMenu or not s.isSessionStarted or c.isInPit)
+    and not s.isSessionFinished and not c.isAIControlled and (s.isInMainMenu or not s.isSessionStarted or c.isInPit)
     and (c.speedKmh or 100)<1 and ac.isSetupAvailableToEdit and ac.isSetupAvailableToEdit()
     and ac.setSetupSpinnerValue and ac.getSetupSpinnerValue and true or false
-end
-local function category(k)
-  if k:find('CAMBER') or k:find('TOE') or k:find('CASTER') then return 1 end
-  if k:find('PRESSURE') or k=='COMPOUND' then return 2 end
-  if k:find('ABS') or k:find('TRACTION') or k:find('BRAKE') or k:find('BIAS') or k:find('ERS') or k:find('TURBO') then return 3 end
-  if k:find('SPRING') or k:find('DAMP') or k:find('ROD') or k:find('PACKER') or k:find('ARB') then return 4 end
-  if k:find('WING') or k:find('AERO') or k:find('SPLITTER') then return 5 end
-  if k:find('GEAR') or k:find('RATIO') or k:find('DIFF') then return 6 end
-  return 7
 end
 local groups={'Геометрия','Шины','Электроника и тормоза','Подвеска','Аэродинамика','Трансмиссия','Остальные настройки'}
 local function rows(ref,list)
@@ -54,18 +44,39 @@ local function rows(ref,list)
   table.sort(a,function(x,y) if x.category==y.category then return x.k<y.k end;return x.category<y.category end)
   return a
 end
+-- Restore only values still owned by this transaction. Never overwrite
+-- a third value entered manually during delayed verification.
+local function restore(s,edits,count)
+  local function rollback()
+    if not G.can(s) then return false end
+    for i=count,1,-1 do
+      local r=edits[i]
+      local live=ac.getSetupSpinnerValue(r.k,-99999)
+      if live==r.want and G.can(s) then ac.setSetupSpinnerValue(r.k,r.was) end
+    end
+    for i=1,count do
+      local r=edits[i]
+      if ac.getSetupSpinnerValue(r.k,-99999)~=r.was then return false end
+    end
+    return true
+  end
+  local ok,done=pcall(rollback)
+  return ok and done
+end
 function G.apply(s,changes,undo)
   if not G.can(s) then return nil,'Доступно только в открытом гараже офлайн' end
   local ok,t=pcall(spinners)
   if not ok or not t then return nil,'Список настроек недоступен' end
-  local edits={}
+  local edits,seen={},{}
   for _,r in ipairs(changes) do
     local was,want=r.was,r.want
     if undo then was,want=want,was end
-    if not writable(t[r.k],want) or t[r.k].value~=was or r.k=='COMPOUND' or r.k=='FUEL' and not r.refuel then
+    if seen[r.k] or not writable(t[r.k],want) or t[r.k].value~=was or r.k=='COMPOUND' and (not r.compound or not s.isInMainMenu or s.raceSessionType~=1)
+      or r.k=='FUEL' and not r.refuel then
       return nil,'Значения изменились  ·  Проверь список'
     end
-    edits[#edits+1]={k=r.k,was=was,want=want,refuel=r.refuel}
+    seen[r.k]=true
+    edits[#edits+1]={k=r.k,was=was,want=want,refuel=r.refuel,compound=r.compound}
   end
   local touched=0
   local function write()
@@ -79,103 +90,242 @@ function G.apply(s,changes,undo)
   end
   local success,result=pcall(write)
   if success and result then return edits,'Подтверждено в гараже  ·  '..#edits end
-  local rollback=true
-  for i=touched,1,-1 do
-    local r=edits[i]
-    local safe,done=pcall(function()
-      if not G.can(s) then return false end
-      if ac.getSetupSpinnerValue(r.k,-99999)~=r.was then ac.setSetupSpinnerValue(r.k,r.was) end
-      return ac.getSetupSpinnerValue(r.k,-99999)==r.was
-    end)
-    if not safe or not done then rollback=false end
-  end
+  local rollback=restore(s,edits,touched)
   return nil,rollback and 'AC отклонила изменение  ·  Возврат проверен' or 'Проверь настройки  ·  Возврат не подтверждён'
 end
--- One shot during the first editable garage only. Preserve fuel, compound,
--- restrictions, car-specific switches and any setup the driver changed while
--- the matching worker was busy. No simulated keys and no edits on track.
-local function stop(o,a,text)
-  o.setupDone=true
-  if text then
-    a.autoStatus=text;U.report('garage',text)
-  end
-end
-local function seenSetup(t)
+
+-- Startup is independent from the on-track engineer. An offer is inert
+-- until it has been rendered, the pad has returned to neutral, and the
+-- driver has deliberately tapped R3. The AC Start button always works.
+local pads={4,0,1,2,3,5,6,7}
+local function snapshot(list)
   local v={}
-  for k,n in pairs(t) do v[k]=n.value end
+  for k,r in pairs(list) do v[k]=r.value end
   return v
 end
-local function userChanged(snapshot,list)
-  for k,n in pairs(snapshot) do if list[k] and list[k].value~=n then return true end end
+local function changed(base,list)
+  for k,n in pairs(base) do if not list[k] or list[k].value~=n then return true end end
+  for k in pairs(list) do if base[k]==nil then return true end end
   return false
 end
-function G.prepare(o,s,c)
-  if o.setupDone then return end
-  local cfg=o.settings
-  if not cfg.enabled or not cfg.engineer or not cfg.autoSetup or not cfg.history or s.isOnlineRace
-      or s.fixedSetup or s.isReplayActive or s.isReplayOnlyMode or c.isAIControlled then o.setupDone=true;return end
-  if (c.speedKmh or 0)>=1 or (c.lapCount or 0)>0 or s.isSessionStarted and not s.isInMainMenu and not c.isInPit then
-    o.setupDone=true
-    if o.garage and o.garage.autoPending then stop(o,o.garage,'Выезд начался · настройки сохранены без изменений') end
+local function status(a,text)
+  if a.autoStatus~=text then U.report('garage',text);a.autoStatus=text end
+end
+local function cancel(o,a,text)
+  o.setupDone=true
+  if a then
+    a.waiting=nil;a.offer=nil;a.choice=nil;a.pressed=nil;a.verify=nil;a.opening=nil
+    if text then status(a,text) end
+  end
+end
+local function clearInput(a)
+  a.pressed=nil;a.armed=false;a.neutral=false;a.shown=nil
+end
+local function sameWeather(q,s)
+  if not q then return true end
+  local function close(x,y,t) return not x or not y or math.abs(x-y)<=t end
+  return close(q.temp,s.roadTemperature,4) and close(q.air,s.ambientTemperature,5)
+    and close(q.grip,s.roadGrip,.015) and close(q.wet,s.rainWetness,.04)
+    and (not q.wet or not s.rainWetness or (q.wet>.12)==(s.rainWetness>.12))
+end
+-- At the race entry list AC exposes the spinners for reading, but only
+-- the setup tab accepts changes. Opening that tab is part of the R3 tap,
+-- never a side effect of a preview. Only AC can grant write permission.
+local function canOpen(s,c)
+  return s.isInMainMenu and not s.isSessionStarted and not s.isSessionFinished
+    and not s.isOnlineRace and not s.fixedSetup and not s.isReplayActive and not s.isReplayOnlyMode
+    and not c.isAIControlled and (c.lapCount or 0)==0 and (c.speedKmh or 100)<1
+    and ac.tryToOpenRaceMenu and ac.getSetupSpinners and ac.isSetupAvailableToEdit
+    and ac.setSetupSpinnerValue and ac.getSetupSpinnerValue and true or false
+end
+local function openError(a,now)
+  a.opening=nil;a.failed=true;a.untilTime=now+7
+  status(a,'AC не открыла настройки · открой гараж')
+end
+local function confirm(o,s,c,a,now,opened)
+  local current=spinners()
+  if not a.choice or changed(a.baseline,current) then
+    return cancel(o,a,'Сохранены твои ручные настройки')
+  end
+  local choice=a.choice
+  if a.confirmed then
+    if not a.revert or not a.undo then return end
+    choice={edits=a.undo,idx=a.previous}
+  end
+  if #choice.edits==0 then
+    a.initialPSI=choice.psi
+    return cancel(o,a,'Оставлены текущие настройки AC')
+  end
+  if choice.trial and (not U.num(s.rainWetness,0,.05) or (s.rainIntensity or 0)>=.01
+    or (s.rainWater or 0)>=.025 or not o.settings.history or o.settings.telemetry==false
+    or o.settings.setupTrials==false) then return cancel(o,a,'Проба отменена') end
+  if choice.idx~=c.compoundIndex and not a.revert then
+    if s.raceSessionType~=1 or not o.settings.history or o.settings.tryCompound==false or not U.num(s.rainWetness,0,.05)
+      or (s.rainIntensity or 0)>.01 or (s.rainWater or 0)>.025
+      or U.tyre(0,choice.idx)~=choice.code then return cancel(o,a,'Состав изменился · настройка отменена') end
+  end
+  if not G.can(s) then
+    if not opened and canOpen(s,c) and ac.tryToOpenRaceMenu('setup') then
+      clearInput(a)
+      a.opening=now+1.8
+      status(a,'Открываю настройки AC')
+      return
+    end
+    return openError(a,now)
+  end
+  local done,msg=G.apply(s,choice.edits,a.revert)
+  clearInput(a)
+  if not done then
+    a.failed=true;a.untilTime=now+7;status(a,msg);return
+  end
+  a.verify=done;a.expected=choice.idx;a.verifyAfter=now+.10;a.timeout=now+1.4
+  for _,x in ipairs(done) do a.baseline[x.k]=x.want end
+  a.due=0
+  status(a,'Проверяю настройки в AC')
+end
+local function verify(o,s,c,a,now)
+  if now<a.verifyAfter then return end
+  local ok=c.compoundIndex==a.expected
+  for _,r in ipairs(a.verify) do
+    if ac.getSetupSpinnerValue(r.k,-99999)~=r.want then ok=false end
+  end
+  if not ok and now<a.timeout then return end
+  if not ok then
+    local restored=restore(s,a.verify,#a.verify)
+    if c.compoundIndex~=(a.revert and a.choice.idx or a.previous) then restored=false end
+    a.failed=true;a.verify=nil;a.untilTime=now+7
+    status(a,restored and 'AC отклонила настройки · изменения отменены' or 'AC не подтвердила настройки · открой гараж')
     return
   end
-  if not c.physicsAvailable or not G.can(s) then return end
-  local b=o.book
-  if not b or not b.query then return end
-  if not o.garage then o.garage={due=0} end
-  local a=o.garage
-  local q=b.query
-  if not a.baseline then
-    local first=spinners()
-    if not next(first) then return end
-    a.baseline=seenSetup(first);a.autoPending=true
+  if a.revert then
+    a.undo=nil;a.initialPSI=nil;a.revert=nil;a.confirmed=nil;a.untilTime=now+3;a.returned=true
+    status(a,'Исходные настройки восстановлены')
+  else
+    a.undo=a.verify;a.initialPSI=a.choice.psi;a.confirmed=true
+    status(a,(a.choice.trial and 'Проба применена · ' or 'Применено в AC · ')..#a.verify..' изм.')
+    U.report('garage PSI',a.initialPSI)
   end
-  if b.loading then return end
-  a.autoPending=nil
-  local idx=U.num(c.compoundIndex,0,255)
-  local code=idx and U.tyre(0,idx)
-  local g=idx and Book.select(o,idx,code)
-  if not g or not g.fast or b.error or idx~=q.tyre or code~=q.code then
-    return stop(o,a,'Без изменений · нет подходящего круга')
+  a.verify=nil
+  clearInput(a)
+  -- Re-query the archive for the newly selected tyre and actual setup.
+  if o.rec and o.settings.history then Book.read(o,s,c,true) end
+end
+local function move(a,x,y)
+  if a.confirmed then
+    if x~=0 then a.revert=not a.revert;clearInput(a) end
+    return
   end
-  if (q.wet and s.rainWetness and (q.wet>.12)~=(s.rainWetness>.12)) or
-      q.temp and s.roadTemperature and math.abs(q.temp-s.roadTemperature)>4 then
-    return stop(o,a,'Условия изменились · исходный сетап')
-  end
-  local list=spinners()
-  if a.pending or a.undo or userChanged(a.baseline,list) then return stop(o,a,'Сохранены твои изменения') end
-  -- A single fast lap can be viewed and chosen manually. For automatic
-  -- geometry or electronics we require the stable three-lap setup.
-  local ref=g.stable
-  local edits,psi={},{}
-  -- Set only the parameters actually present in the saved garage setup.
-  -- Live TC / ABS, wheel alignment telemetry and restrictors are not spinners.
-  for _,r in ipairs(rows(ref,list)) do
-    local k=r.k
-    local n=ref and ref.setup and ref.setup[k]
-    if r.category~=2 and r.category<7 and n and n~=r.was and writable(list[k],n) then
-      edits[#edits+1]={k=k,was=r.was,want=n}
+  local groups=a.offer.groups
+  if #groups==0 then return end
+  if x~=0 then a.page=((a.page or 0)+x)%(#groups+1) end
+  local g=groups[a.page or 0]
+  if g then
+    a.choice=y<0 and g.down or y>0 and g.up or x==0 and a.choice or g.up or g.down
+  else a.choice=a.offer end
+  clearInput(a)
+end
+local function pad(o,s,c,a,now)
+  if not ac.isGamepadButtonPressed or not ac.GamepadButton or not ac.GamepadButton.RightThumb then return end
+  local view=ac.getUI()
+  if not s.isWindowForeground or view.uiHidden or view.wantCaptureKeyboard or s.isPaused
+    or not a.shown or now-a.shown>.25 then clearInput(a);return end
+  local x,y=0,0
+  local down
+  local axes=ac.GamepadAxis
+  for _,id in ipairs(pads) do
+    if ac.isGamepadButtonPressed(id,ac.GamepadButton.RightThumb) then down=id;break end
+    if axes and ac.getGamepadAxisValue and (a.confirmed or #a.offer.groups>0) then
+      local dx=ac.getGamepadAxisValue(id,axes.RightThumbX) or 0
+      local dy=ac.getGamepadAxisValue(id,axes.RightThumbY) or 0
+      if math.max(math.abs(dx),math.abs(dy))>math.max(math.abs(x),math.abs(y)) then x,y=dx,dy end
     end
   end
-  local setupCount=#edits
-  for i,k in ipairs(keys) do
-    local id='PRESSURE_'..k
-    local w=list[id]
-    local grid=Pressure.grid(w)
-    if grid and q.targets and q.targets[i] then
-      local n=Pressure.personal(g,i,grid,w.value,q.targets[i])
-      if n and n~=w.value and writable(w,n) then edits[#edits+1]={k=id,was=w.value,want=n} end
-      psi[i]=tostring(n or w.value)
-    else psi[i]='—' end
+  if down or a.pressed then
+    if down then
+      o.garageR3=true
+      if not a.armed then return end
+      a.pressed=a.pressed or now;a.neutral=false
+      return
+    end
+    local tap=now-a.pressed<1
+    a.pressed=nil;a.armed=false;a.neutral=false
+    if tap then confirm(o,s,c,a,now) end
+    return
   end
-  if #edits==0 then return stop(o,a,'Нет подтверждённых изменений') end
-  o.setupDone=true
-  local ok,status=G.apply(s,edits)
-  if not ok then return stop(o,a,status) end
-  a.undo=ok;a.pending=nil;a.due=0;a.initialPSI=table.concat(psi,' / ')
-  local source=setupCount==0 and 'по замерам PSI' or setupCount==#edits and 'серия 3' or 'серия 3 и замеры PSI'
-  stop(o,a,'Применено · '..#edits..' изм. · '..source)
-  U.report('garage PSI',a.initialPSI)
+  if math.max(math.abs(x),math.abs(y))<.30 then a.neutral=true;a.armed=true;return end
+  if not a.neutral then return end
+  if math.abs(x)>.69 and math.abs(y)<.4 then move(a,x>0 and 1 or -1,0)
+  elseif math.abs(y)>.69 and math.abs(x)<.4 then move(a,0,(y>0 and 1 or -1)*(o.settings.invertStick and -1 or 1)) end
+end
+
+function G.prepare(o,s,c)
+  if o.setupDone then return end
+  local cfg,a=o.settings,o.garage
+  if not cfg.enabled or not cfg.engineer or not cfg.autoSetup or s.isOnlineRace or s.fixedSetup
+    or s.isReplayActive or s.isReplayOnlyMode or c.isAIControlled or s.isLookingAtSessionResults or s.isSessionFinished
+    or (s.raceSessionType~=1 and s.raceSessionType~=3) then return cancel(o,a) end
+  if (c.speedKmh or 0)>=1 or (c.lapCount or 0)>0 or not s.isInMainMenu and (s.isSessionStarted or o.visible or a and a.offer) then
+    return cancel(o,a,a and a.verify and 'Выезд до повторной сверки' or nil)
+  end
+  if a and a.opening then
+    local now=os.preciseClock()
+    local ui=ac.getUI()
+    if not s.isInMainMenu or not s.isWindowForeground or s.isPaused or not c.physicsAvailable
+      or ui.uiHidden or ui.wantCaptureKeyboard or s.isSessionStarted or a.pending
+      or cfg.history and o.book and not sameWeather(o.book.query,s) then
+      return cancel(o,a,'Настройка отменена')
+    end
+    if now>=a.opening then return openError(a,now) end
+    if G.can(s) then
+      a.opening=nil
+      return confirm(o,s,c,a,now,true)
+    end
+    return
+  end
+  if not s.isInMainMenu or not c.physicsAvailable or not (G.can(s) or canOpen(s,c)) then
+    if a then clearInput(a);a.active=nil end
+    return
+  end
+  if not a then a={due=0};o.garage=a end
+  local now=os.preciseClock()
+  a.active=true
+  if a.verify then return verify(o,s,c,a,now) end
+  if a.untilTime then
+    if now>=a.untilTime then cancel(o,a) end
+    return
+  end
+  if a.pending or a.undo and not a.confirmed then return cancel(o,a) end
+  if not a.baseline then
+    local initial=spinners()
+    if not next(initial) then return end
+    a.baseline=snapshot(initial);a.previous=c.compoundIndex;a.start=now;a.scan=now+.4
+  end
+  if now>=a.scan then
+    a.scan=now+.4
+    if changed(a.baseline,spinners()) then return cancel(o,a,'Сохранены твои ручные настройки') end
+  end
+  if a.confirmed then return pad(o,s,c,a,now) end
+  local b=cfg.history and o.book
+  if cfg.history and (not b or b.loading) and now-a.start<3 then a.waiting=true;return end
+  if b and b.query and not sameWeather(b.query,s) then
+    if not b.loading and o.rec and now>=(a.refresh or 0) then
+      a.refresh=now+1;Book.read(o,s,c,true)
+    end
+    a.waiting=true;a.choice=nil;a.offer=nil;clearInput(a);return
+  end
+  local dry=U.num(s.rainWetness,0,.05) and (s.rainIntensity or 0)<.01 and (s.rainWater or 0)<.025 or false
+  local prefs=(cfg.tryCompound and 1 or 0)+(cfg.setupTrials and 2 or 0)+(cfg.telemetry and 4 or 0)
+  if not a.offer or a.bookData~=(b and b.data) or dry~=a.dry or a.prefs~=prefs then
+    local list=spinners()
+    if changed(a.baseline,list) then return cancel(o,a,'Сохранены твои ручные настройки') end
+    local offer=Plan.build(o,s,c,list)
+    if not offer then return end
+    a.waiting=nil;a.offer=offer;a.choice=offer;a.bookData=b and b.data;a.page=0
+    a.dry=dry;a.prefs=prefs
+    clearInput(a)
+    U.report('garage offer',offer.title..' · '..offer.code..' '..offer.psi..' · '..#offer.edits..' изм. · проб '..#offer.groups)
+  end
+  pad(o,s,c,a,now)
 end
 local function label(b)
   if not b then return '—' end
@@ -278,7 +428,7 @@ function G.draw(o)
   end
   local idx=U.num(ac.getCar(0).compoundIndex,0,255)
   local code=U.tyre(0,idx)
-  local g=Book.select(o,idx,code)
+  local g=o.settings.history and Book.select(o,idx,code)
   ui.text('Моя история   /   '..(code or '—'))
   if not o.settings.history then ui.text('Личная история выключена')
   elseif o.book and o.book.error then ui.text('Недоступна  ·  Проверь журнал CSP')
@@ -293,6 +443,14 @@ function G.draw(o)
       if ui.radioButton('Стабильнее',not a.fast) then a.fast=false;a.pending=nil end
     end
   else ui.textWrapped('Нет подходящих чистых кругов. Продолжай заезд с записью.') end
+  local best=g and g.preset
+  if best and best.n>=3 then
+    ui.textWrapped(fmt('База инженера   %s   ·   медиана %d кр.',U.time(best.ms),best.n))
+    if best.advantage then
+      local gain=best.advantage
+      ui.textWrapped(fmt('%s   ·   выигрыш %.2f с на %d парах',gain.family,gain.delta*.001,gain.pairs))
+    end
+  end
   if a.autoStatus then ui.textWrapped(a.autoStatus) end
   if a.initialPSI then ui.textWrapped('Старт, PSI   '..a.initialPSI) end
   local v=o.vehicle
@@ -307,6 +465,25 @@ function G.draw(o)
   end
   if ui.button(a.details and 'Скрыть подробности' or 'Подробности и ручная настройка') then a.details=not a.details end
   if not a.details then press(a,s,{});return end
+  if a.choice and not o.setupDone and not a.confirmed and not a.verify and not a.opening and not a.failed and #a.choice.edits>0 then
+    ui.textWrapped('По R3 в меню старта   ·   '..a.choice.title)
+    for _,r in ipairs(a.choice.edits) do ui.textWrapped(r.k..'   '..value(r.was)..' → '..value(r.want)) end
+    ui.separator()
+  end
+  if best and best.n>=3 and best.trials and o.settings.setupTrials then
+    for _,t in ipairs(best.trials) do
+      if t.family=='Развал' or t.family=='Схождение' or t.family=='Стабилизаторы' then
+        local keys={}
+        for _,r in ipairs(t.changes) do keys[#keys+1]=r.k..' '..value(r.want) end
+        local result
+        if t.pairs<3 then result=fmt('собрано пар %d/3',t.pairs)
+        elseif t.slower then result=fmt('медленнее на %.2f с',-t.delta*.001)
+        elseif t.faster then result=fmt('быстрее на %.2f с',t.delta*.001)
+        else result='разница в пределах разброса' end
+        ui.textWrapped(table.concat(keys,' / ')..'  ·  '..result)
+      end
+    end
+  end
   if o.settings.history and not (o.book and o.book.loading) and ui.button('Обновить историю') then
     Book.read(o,s,ac.getCar(0),true);a.pending=nil
   end

@@ -51,6 +51,10 @@ local function dryCode(cfg,index)
       or code=='W' or code=='I' then return false end
   return code,suffix
 end
+function T.dry(index,code)
+  local ok,result=pcall(function() return dryCode(ac.INIConfig.carData(0,'tyres.ini'),index) end)
+  return ok and result and result==code or false
+end
 local function score(cfg,suffix,t)
   local total,lowest=0,1
   for j=1,3,2 do

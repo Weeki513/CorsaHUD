@@ -428,13 +428,66 @@ function A.series(c,key,initial)
     end
   end
 end
+-- First visit to a layout. Only the mean warm-up gain of an axle can
+-- transfer, never the inside/outside asymmetry, lap time or alignment.
+-- Called only in the history worker, for the same car physics and compound.
+local function prior(out,c,library)
+  if not c.startSetup or not c.cache or not c.identity or c.identity=='' or not c.targets
+    or not c.temp or not c.air or not c.wet or c.wet>.05 or not c.grip then return end
+  local here=out.tyres[tostring(c.tyre)]
+  if here and here.gainN[1]>=3 and here.gainN[2]>=3 and here.gainN[3]>=3 and here.gainN[4]>=3 then return end
+  local _,self=library.id(c)
+  local gains={{},{}}
+  io.scanDir(c.cache,'driver-*.json',function(name,attr)
+    if name==self or attr.isDirectory or not name:match('^driver%-%d+%.json$')
+      or (tonumber(attr.fileSize) or 0)>131072 then return end
+    local raw=io.load(c.cache..'/'..name,'')
+    if not raw or #raw>131072 or not raw:find(c.car,1,true) then return end
+    local ok,data=pcall(JSON.parse,raw)
+    if not ok or type(data)~='table' or data.schema~=1 or type(data.key)~='string' then return end
+    local k=split(data.key)
+    if #k~=6 or k[1]~=c.car or k[4]~=c.patch or k[5]~=c.identity
+      or k[2]==c.track and k[3]==c.layout or type(data.laps)~='table' then return end
+    for _,b in ipairs(data.laps) do
+      if b.tyre==c.tyre and b.code==c.code and not b.unstable and not b.changed and not b.sensorOnly
+        and b.wet and b.wet<=.05 and b.temp and abs(b.temp-c.temp)<=4 and b.air and abs(b.air-c.air)<=5
+        and near(b.wearRate,c.wearRate,.001) and near(b.fuelRate,c.fuelRate,.001)
+        and b.grip and abs(b.grip-c.grip)<=.015 and near(b.ballast,c.ballast,.5)
+        and near(b.restrictor,c.restrictor,.5) and near(b.fuel,c.fuel,max(10,(c.tank or 80)*.25))
+        and b.target and b.gain and b.key~=c.skip then
+        for i=1,3,2 do
+          local x,y=b.gain[i],b.gain[i+1]
+          if x and y and x>0 and y>0 and x<=25 and y<=25
+            and b.target[i]==c.targets[i] and b.target[i+1]==c.targets[i+1] then
+            local t=gains[(i+1)/2]
+            t[#t+1]=(x+y)*.5
+          end
+        end
+      end
+    end
+  end)
+  local result={}
+  for i,list in ipairs(gains) do
+    if #list>=3 then
+      local gain=median(list)
+      for j,x in ipairs(list) do list[j]=abs(x-gain) end
+      if median(list)<=.5 then result[i==1 and 'front' or 'rear']={gain=gain,n=#list} end
+    end
+  end
+  if next(result) then out.axlePrior=result end
+end
 function A.collect(c)
   local out=A.results()
   local ok,read=pcall(require('ch_library').collect,c,function(t,key)
     if #t.laps>0 then out.runs=out.runs+1;A.aggregate(out,t,c,key) end
   end)
   if not ok or not read then out.bad=out.bad+1 end
-  if not io.dirExists(c.path) then return A.finish(out) end
+  local function finalize()
+    A.finish(out)
+    if c.startSetup then pcall(prior,out,c,require('ch_library')) end
+    return out
+  end
+  if not io.dirExists(c.path) then return finalize() end
   local dirs={}
   io.scanDir(c.path,'ch-*',function(k,attr)
     if attr.isDirectory and k:match('^ch%-%d+%-%d+$') and k~=c.skip then dirs[#dirs+1]=k end
@@ -449,7 +502,7 @@ function A.collect(c)
     end
     if os.sleep then os.sleep(0) end
   end
-  A.finish(out)
+  finalize()
   local g=out.tyres[tostring(c.tyre)]
   if g and g.fast and g.fast.trace and #g.fast.trace<Reference.size then
     local ok,fine=pcall(Reference.legacy,c,g.fast)

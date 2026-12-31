@@ -511,6 +511,10 @@ local function controls(o,a)
       end
     end
   end
+  if o.garageR3 then
+    o.garageR3=down or nil;a.locked=true;a.pressed=nil;a.ready=false
+    return
+  end
   if a.locked then
     if not down then a.locked=false end
     return

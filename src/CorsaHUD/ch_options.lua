@@ -307,14 +307,24 @@ local function engineer(o)
   if not cfg.engineer then E.reset(o);Order.cancel(o,'Выключен');o.coach=nil;o.stint=nil;return end
   toggle(cfg,'pitKeys','R3 → пит-меню AC · офлайн Practice / Race')
   toggle(cfg,'history','Личная история настроек')
-  if cfg.history then
-    toggle(cfg,'autoSetup','Применять настройки при первом выезде')
-    ui.textWrapped('Только в гараже офлайн. Стартовый запас и состав не меняются. Откат доступен в разделе «Гараж».')
-  else o.book=nil;o.garage=nil end
+  toggle(cfg,'autoSetup','Предложить настройки перед стартом · R3')
+  if cfg.autoSetup then
+    ui.textWrapped('В гараже офлайн коротко нажми R3 для применения. Можно сразу выехать без изменений. Запас топлива сохраняется.')
+    if cfg.history then
+      toggle(cfg,'tryCompound','В практике предлагать другой сухой состав')
+      toggle(cfg,'setupTrials','В практике сравнивать развал, схождение и стабилизаторы')
+      if cfg.setupTrials then
+        if cfg.telemetry then
+          ui.textWrapped('После трёх чистых кругов на одной базе выбери пробу правым стиком. Влево и вправо — параметр, вверх и вниз — шаг. Результат смотри в «Гараже».')
+        else ui.textWrapped('Для сравнения настроек включи телеметрию во вкладке «Запись».') end
+      end
+    end
+  end
+  if not cfg.history then o.book=nil end
   toggle(cfg,'coach','Подсказки по ходу заезда')
   if o.order and o.order.message then ui.textWrapped(o.order.message) end
   scale(cfg,'engineerAlpha','Непрозрачность',20,100,'%.0f%%')
-  ui.textWrapped('R3 открывает свёрнутый план. Если план открыт, нажатие короче 1 с принимает его, удержание 2,5 с даёт альтернативу. Между ними — отмена нажатия.')
+  ui.textWrapped('На трассе R3 открывает свёрнутый план. Если план открыт, нажатие короче 1 с принимает его, удержание 2,5 с даёт альтернативу. Между ними — отмена нажатия.')
   ui.textWrapped('Правый стик ↑ ↓ выбирает строку, ← → меняет значение. Через 20 с без действий план сворачивается.')
   ui.textWrapped('Принимай на трассе с закрытым меню. Ручной ввод останавливает передачу. После обслуживания инженер снимает свой заказ в AC.')
   ui.textWrapped('Практика · При запасе в три круга инженер предложит долив до стартового уровня. На остановке учтёт устойчивую ошибку давления.')

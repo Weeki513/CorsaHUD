@@ -1,4 +1,4 @@
--- CorsaHUD 3.1.2 for AC / CSP 0.2.5. Offline orders require explicit confirmation. No controller hooks.
+-- CorsaHUD 3.2.0 for AC / CSP 0.2.5. Garage changes and offline pit orders require explicit confirmation.
 local U=require('ch_utils')
 local H=require('ch_state')
 local N=require('ch_native')
@@ -11,6 +11,7 @@ local Health=require('ch_health')
 local Fuel=require('ch_fuel')
 local Notices=require('ch_notices')
 local EngineerView=require('ch_engineer_view')
+local SetupView=require('ch_setup_view')
 local Clock=require('ch_clock')
 local Map=require('ch_map')
 local Radar=require('ch_radar')
@@ -107,6 +108,14 @@ local function draw()
   if ctx.failed.drive then hide()
   elseif not ctx.failed.native and not protect(ctx,'native',N.tick,native,ctx) then hide() end
 end
+if ui.onExclusiveHUD then
+  ui.onExclusiveHUD(function(mode)
+    if mode=='menu' and not stopped and ctx.garage and not ctx.setupDone then
+      protect(ctx,'setupCard',SetupView.draw,ctx,sim,view)
+    end
+    -- No return value. Keep all AC menu controls and other apps visible.
+  end)
+end
 function script.overlay(dt)
   if stopped or not ctx.visible or view.uiHidden or view.appsHidden or sim.isPaused or sim.isInMainMenu then hide();return end
   local start=os.preciseClock()
@@ -143,4 +152,4 @@ ac.onRelease(function()
   hide()
   H.finish(ctx)
 end)
-U.report('loaded','3.1.2 CSP '..tostring(ac.getPatchVersion())..' / '..tostring(ac.getPatchVersionCode()))
+U.report('loaded','3.2.0 CSP '..tostring(ac.getPatchVersion())..' / '..tostring(ac.getPatchVersionCode()))

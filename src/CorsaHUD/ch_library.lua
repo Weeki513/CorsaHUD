@@ -64,6 +64,7 @@ end
 local function shrink(data)
   local records,keep,seen,series,builds={},{},{},{},{}
   local quickest
+  local repeats={}
   local list=data.laps
   local function same(a,b)
     if not a or a.sensorOnly or a.changed or a.key~=b.key or a.set~=b.set or a.tyre~=b.tyre
@@ -78,6 +79,14 @@ local function shrink(data)
       if not records[k] or list[records[k]].ms>b.ms then records[k]=i end
       if not quickest or list[quickest].ms>b.ms then quickest=i end
       local key=Profile.setup(b.setup,b)
+      -- Keep at least one small comparison group per configuration where
+      -- space permits. A lone fastest sample cannot establish repeatability.
+      if key then
+        local trial=k..'/'..key
+        local recent=repeats[trial] or {}
+        if #recent==3 then table.remove(recent,1) end
+        recent[#recent+1]=i;repeats[trial]=recent
+      end
       if key and (not builds[key] or list[builds[key]].ms>b.ms) then builds[key]=i end
       if same(list[i-1],b) and same(list[i-2],list[i-1]) then
         local x,y,z=b.ms,list[i-1].ms,list[i-2].ms
@@ -89,8 +98,11 @@ local function shrink(data)
     seen[k]=i
   end
   for _,i in pairs(seen) do keep[i]=2 end
+  for _,recent in pairs(repeats) do
+    if #recent==3 then for _,i in ipairs(recent) do keep[i]=3 end end
+  end
   for _,s in pairs(series) do for i=s.i-2,s.i do keep[i]=3 end end
-  for _,i in pairs(builds) do keep[i]=math.max(3,keep[i] or 0) end
+  for _,i in pairs(builds) do keep[i]=math.max(3.5,keep[i] or 0) end
   for _,i in pairs(records) do keep[i]=4 end
   for i,b in ipairs(list) do if b.trail then keep[i]=5 end end
   if quickest then keep[quickest]=6 end
