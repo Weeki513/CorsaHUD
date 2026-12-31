@@ -66,29 +66,81 @@ end
 local function new(segment,lap,hz)
   return {segment=segment,lap=lap,hz=hz or 30,count=0,edges={},on=false,t=0,next=0,pos={},step={},data={}}
 end
-function M.sample(r,l,c)
+local function finish(a,ms,prefix)
+  if a and not a.bad and a.x and ms and ms>=10000 and ms<=600000
+      and a.t<=ms and ms-a.t<=260 and a.next>=ms-260 then
+    if not a.encoded then
+      a.encoded=prefix..table.concat(a.data)
+      a.pedals=a.edges and table.concat(a.edges,',')
+    end
+    return a.encoded,a.pedals
+  end
+end
+local function near(x,y,d) return not x or not y or abs(x-y)<=d end
+function M.similar(env,q)
+  if not env or not q then return true end
+  return near(env.temp,q.temp,4) and near(env.air,q.air,5) and near(env.grip,q.grip,.02)
+    and near(env.wet,q.wet,.1) and (not env.wet or not q.wet or (env.wet>.12)==(q.wet>.12))
+end
+local function keep(r,b)
+  if not b.tyre or not b.code then return end
+  r.paths=r.paths or {}
+  local prior=r.paths[b.tyre]
+  if prior and prior.code==b.code and M.similar(prior.env,b.env) and (prior.ms<b.ms or prior.ms==b.ms and not prior.visual) then return end
+  r.paths[b.tyre]=b
+  r.pathVersion=(r.pathVersion or 0)+1
+end
+-- This private in-memory line can bridge a gap in the much stricter
+-- setup archive. It is never sent to the PR, pace, coach or setup code.
+local function visual(r,l)
+  local a,q=r.priorPath,l.completed
+  if not q or not l.previousGood or not a or not a.solo or a.blocked or a.used
+      or a.segment~=r.segment or not a.lap or a.lap+1~=l.n then return end
+  a.used=true
+  local prior=r.paths and r.paths[a.tyre]
+  if prior and prior.code==a.code and M.similar(prior.env,a.env) and prior.ms<=q.duration then return end
+  local trail,braking=finish(a,q.duration,'Z')
+  if trail then
+    keep(r,{visual=true,tyre=a.tyre,code=a.code,ms=q.duration,trace=q,trail=trail,braking=braking,env=a.env})
+  end
+end
+local function blocked(a,v,c,o,s)
+  if v.compoundIndex~=a.tyre or v.compound~=a.code or a.set~=o.tyreSet or v.pitLane or v.pitBox
+      or (v.speed or 0)<8 or (v.gain or 0)>.001 or v.contact and (not v.contactDepth or v.contactDepth>.003)
+      or (c.wheelsOutside or 0)>2 or (v.penalty or 0)>0 or (v.engine or 1000)<900 or (v.gearbox or 0)>.1
+      or v.raceFlag==2 or v.raceFlag==8 or v.raceFlag==9 or s.carsCount~=1 then return true end
+  for i=1,4 do
+    local w=v.wheels and v.wheels[i]
+    if (v.damage and v.damage[i] or 0)>8 or w and (w.blown or (w.susp or 0)>.01) then return true end
+  end
+  return false
+end
+function M.sample(r,l,c,o,s)
   local a=r.recordPath
   if not a or a.segment~=r.segment or a.lap~=l.n then
     r.priorPath=a
     a=new(r.segment,l.n);r.recordPath=a
+    if o and s and s.raceSessionType==1 and s.carsCount==1 and not s.isOnlineRace then
+      a.solo=true;a.set=o.tyreSet;a.tyre=o.vehicle.compoundIndex;a.code=o.vehicle.compound
+      a.env={temp=s.roadTemperature,air=s.ambientTemperature,wet=s.rainWetness,grip=s.roadGrip}
+    end
   end
+  if r.priorPath and l.completed then visual(r,l) end
   local p=c.bodyTransform and c.bodyTransform.position or c.position
   if not l.valid or not l.begin or not p then a.bad=true;return end
+  if a.solo and not a.blocked then a.blocked=blocked(a,o.vehicle,c,o,s) end
   feed(a,l.ms,p.x,p.y,p.z,c.brake)
-end
-local function finish(a,ms,prefix)
-  if a and not a.bad and a.x and ms and ms>=10000 and ms<=600000
-      and a.t<=ms and ms-a.t<=260 and a.next>=ms-260 then
-    return prefix..table.concat(a.data),a.edges and table.concat(a.edges,',')
-  end
 end
 function M.attach(r,b)
   local a=r.priorPath
   if not a or not b or b.sensorOnly or b.changed or not b.trace or a.segment~=b.segment or a.lap~=b.lap then return end
   b.trail,b.braking=finish(a,b.ms,'Z')
   r.priorPath=nil
-  if b.trail and (not r.fastPath or r.fastPath.tyre~=b.tyre or b.ms<r.fastPath.ms) then
-    r.fastPath={ms=b.ms,tyre=b.tyre,code=b.code,trail=b.trail,braking=b.braking,trace=b.trace}
+  if b.trail then
+    local path={ms=b.ms,tyre=b.tyre,code=b.code,trail=b.trail,braking=b.braking,trace=b.trace,env=a.env}
+    keep(r,path)
+    if not r.fastPath or r.fastPath.tyre~=b.tyre or b.ms<r.fastPath.ms
+        or not M.similar(r.fastPath.env,a.env) then r.fastPath=path end
   end
 end
 function M.decode(text,ms)

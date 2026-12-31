@@ -2,6 +2,7 @@
 local U=require('ch_utils')
 local S={}
 local defaults={
+  ghostFallback=true, trainingStatus=true,
   ghost=false, ghostLimit=5, ghostMode=2, ghostAlpha=14, ghostReset=5, trainerMode=3,
   enabled=true, clean=true, mirror=true, mirrorHz=60, map=3, mapFixed=false, radar=true, graph=true,
   fuel=true, board=true, raceTiming=true, engineer=true, autoSetup=true, history=true, coach=true, pitKeys=true, invertStick=false, health=true, telemetry=true, debugAI=false,

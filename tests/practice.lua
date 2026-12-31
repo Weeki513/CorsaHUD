@@ -53,4 +53,77 @@ v.speed=300;map.upcoming(a,ctx.track,v,.2,42)
 assert(math.abs(a.scale/scale-1)<.01)
 map.upcoming(a,ctx.track,v,10,42)
 assert(scale/a.scale<1.12)
-return 'Practice, lap validity, impact type, tyre separation, timer, geometry and map OK'
+-- A recoverable gap breaks the timed reference, not the ability to
+-- follow the rest of the track. A jump or an incompatible clock must wait.
+do
+  local L=require('ch_laps')
+  local function gap(p,dt,ms,pit)
+    local q=L.new({},{length=1000,hasLine=true,start=0,sectors=3})
+    q.begin=true;q.n=2;q.lastN=2;q.driver=true;q.p=.5;q.lastStamp=12000;q.lastTime=10000;q.lastSpeed=108
+    local car={isUserControlled=true,isLapValid=true,lapCount=2,lapTimeMs=10000+ms}
+    local a={speed=108,stamp=12000+dt,progress=p,pitLane=pit}
+    local game={raceSessionType=1,carsCount=1,isSessionStarted=true}
+    L.update(q,a,car,game,{preset={}},ctx.settings,1,false)
+    assert(q.segment==2 and not q.begin and not q.trace)
+    return q
+  end
+  assert(gap(.52,660,660).resumed)
+  assert(not gap(.72,660,660).resumed)
+  assert(not gap(.52,660,20).resumed)
+  assert(not gap(.52,660,660,true).resumed)
+  assert(not gap(.56,2000,2000).resumed)
+end
+-- Drive two independent clocks. No real model, telemetry, or car is needed.
+do
+  local L,T,G=require('ch_laps'),require('ch_trail'),require('ch_ghost')
+  local cfg=S.decode('ghost\t1')
+  assert(cfg.ghostFallback and cfg.trainingStatus)
+  local off=S.decode(S.encode(S.decode('ghostFallback\t0\ntrainingStatus\t0')))
+  assert(not off.ghostFallback and not off.trainingStatus)
+  local game={raceSessionType=1,carsCount=1,isSessionStarted=true}
+  local function path(depth,gain,valid)
+    local rec={segment=1}
+    local car={position=vec3(),brake=0}
+    local a={compoundIndex=0,compound='S',driver=true,speed=72}
+    local o={vehicle=a,settings=cfg,tyreSet=1}
+    local q={valid=true,begin=true,n=4}
+    for i=0,399 do
+      q.ms=i*50;car.position.x=i;car.brake=i>90 and i<120 and .8 or 0
+      a.contact=i==200;a.contactDepth=depth;a.gain=a.contact and gain or 0
+      T.sample(rec,q,car,o,game)
+    end
+    q.n=5;q.ms=0;q.previousGood=valid
+    q.completed={5000,10000,15000,20000,duration=20000}
+    T.sample(rec,q,car,o,game)
+    return rec
+  end
+  assert(not path(.05,0,true).paths and not path(.001,2,true).paths)
+  assert(not path(.001,0,false).paths)
+  local saved=path(.001,0,true)
+  local soft=saved.paths[0]
+  assert(soft.visual and not saved.fastPath and #T.events(soft.braking,soft.ms)==2)
+  local m={ms=soft.ms,tyre=1,code='M',trace=soft.trace,trail=soft.trail,braking=soft.braking}
+  local function noop(self) return self end
+  local node={setVisible=noop,setPosition=noop,setOrientation=noop,setMaterialTexture=noop}
+  local g={node=node,ready=true,meshes=node,pos={},up={},look={}}
+  local q={n=4,begin=true,hasLine=true,segment=1,p=.3,ms=6400,best=18000,personal={ms=19000,code='S',tyre=0,trace={9500,19000}}}
+  local a={driver=true,compoundIndex=0,compound='S',position=vec3(90,0,0),speed=72}
+  local o={settings=cfg,guide=g,laps=q,vehicle=a,started=true,book={data={tyres={['1']={fast=m}}}}}
+  G.update(o,game,{});assert(g.shown and g.ref==m and g.other and g.events)
+  assert(q.best==18000 and q.personal.ms==19000 and not L.referenceAt(q,q.p))
+  cfg.ghostFallback=false
+  G.update(o,game,{});assert(not g.shown)
+  cfg.ghostFallback=true;cfg.ghostMode=1
+  G.update(o,game,{});assert(not g.shown)
+  cfg.ghostMode=2;q.visited=true;a.pitLane=true
+  G.update(o,game,{});assert(not g.shown)
+  a.pitLane=false;q.ms=45000
+  G.update(o,game,{});assert(g.shown and g.prev==6300)
+  o.rec=saved;q.n=5;q.visited=false;q.ms=6400
+  G.update(o,game,{});assert(g.shown and g.ref==soft and not g.other)
+  q.personal={tyre=0,code='S',ms=17000,trace={8500,17000},trail='broken'}
+  G.update(o,game,{});G.update(o,game,{})
+  assert(g.shown and g.ref==soft and not g.other and L.referenceAt(q,.5)==8500)
+  q.ms=6050;G.update(o,game,{});assert(not g.shown)
+end
+return 'Practice timing, interruptions, pit exit, compound changes, ghost eligibility and independent deltas OK'

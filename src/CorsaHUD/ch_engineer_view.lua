@@ -139,6 +139,7 @@ local function trainer(o,spare)
   if not note or not t.untilTime or o.t>=t.untilTime then return end
   if not note.announced then
     note.announced=true
+    require('ch_utils').report('trainer shown',note.title..' / '..note.id)
     Notices.play(o,false,'trainer-'..note.id)
   end
   local colour=(note.loss<0 or note.id=='progress') and C.lime or C.amber

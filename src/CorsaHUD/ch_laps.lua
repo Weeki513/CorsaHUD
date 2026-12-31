@@ -8,13 +8,13 @@ local function newTrace()
   return {bin=0,p=0,ms=0,[0]=0,good=true}
 end
 function L.new(s,track)
-  return {start=track.start,hasLine=track.hasLine,history={{},{},{}},histIndex=0,histN=0,
+  return {start=track.start,hasLine=track.hasLine,length=track.length,history={{},{},{}},histIndex=0,histN=0,
     nextPedal=0,splits={},sectors=track.sectors,segment=1,begin=false,splitClock=0,
     valid=false,cut=false}
 end
 function L.split(l,keepPace)
   if not keepPace then Pace.reset(l) end
-  l.pending=nil;l.gridStarted=nil
+  l.pending=nil;l.completed=nil;l.gridStarted=nil;l.resumed=nil;l.lastSpeed=nil
   l.sectorRun=nil;l.deltaSector=nil;l.wasCut=nil;l.cuts=nil;l.trainSector=nil;l.trainMs=nil;l.trainP=nil
   l.segment=l.segment+1
   l.begin=false;l.trace=nil;l.lastN=nil;l.lastTime=nil;l.lastStamp=nil;l.delta=nil
@@ -45,7 +45,7 @@ end
 local function crossing(l,c,t)
   local dirty=l.cut or l.visited
   l.previous=num(c.previousLapTimeMs,1000,86400000)
-  l.previousGood=false
+  l.previousGood=false;l.completed=nil
   l.previousInvalid=dirty or dirtyLast(c)
   l.pending={clean=l.begin and l.valid and not dirty,dirty=dirty,trace=l.trace,at=t}
 end
@@ -58,17 +58,29 @@ local function settle(l,c,t)
   l.previous=duration
   l.previousInvalid=pending.dirty or dirtyLast(c)
   l.previousGood=pending.clean and not l.previousInvalid and c.isLastLapValid==true and duration~=nil
-  if not l.previousGood or (l.best and l.best<=duration) then return end
-  l.best=duration
-  l.reference=nil
+  if not l.previousGood then return end
+  -- A different compound can have a usable line without beating the
+  -- session best. Keep this lap's clock until the next crossing only.
   local q=pending.trace
   if q and q.p>.955 then
     feed(q,1,duration)
-    if q.good and q.bin==BINS then q.duration=duration;l.reference=q end
+    if q.good and q.bin==BINS then q.duration=duration;l.completed=q end
+  end
+  if not l.best or duration<l.best then
+    l.best=duration;l.reference=l.completed
   end
 end
--- Use one reference for the lap, practice sectors and the optional guide.
--- Neither the native performance meter nor a sector delta can set a PR.
+function L.timeAt(a,p,n)
+  if not a or not p or p<0 or p>1 then return end
+  n=n or #a
+  if n<1 then return end
+  local z=p*n
+  local i=min(n-1,floor(z))
+  local lo=i==0 and 0 or a[i]
+  local hi=a[i+1]
+  if lo and hi and hi>=lo then return lo+(hi-lo)*(z-i) end
+end
+-- The clock for timing and sectors is independent of the visual guide.
 function L.referenceAt(l,p)
   if not p or p<0 or p>1 then return end
   local pb=l.personal
@@ -77,12 +89,8 @@ function L.referenceAt(l,p)
   if pb and pb.ms and (not l.best or pb.ms<l.best or pb.ms==l.best and not a) then
     a=pb.trace;n=a and #a or 0;ms=pb.ms
   end
-  if not a or n<1 then return end
-  local z=p*n
-  local i=min(n-1,floor(z))
-  local lo=i==0 and 0 or a[i]
-  local hi=a[i+1]
-  if lo and hi and hi>=lo then return lo+(hi-lo)*(z-i),a,n,ms end
+  local ref=L.timeAt(a,p,n)
+  if ref then return ref,a,n,ms end
 end
 local function delta(l,c)
   if not l.hasLine or not l.valid or not l.begin or not l.ms or not l.p then return end
@@ -172,6 +180,20 @@ local function history(l,v,t)
     l.nextPedal=max(t,l.nextPedal)+1/30-0.0001
   end
 end
+-- A short interruption on a continuous practice lap should split the
+-- recording, but the pilot can still use the guide and later corners.
+-- A jump, rewind, tow, pit visit or missing finish can never use this.
+local function resume(l,v,c,s,n,ms,p,inPit)
+  if s.raceSessionType~=1 or s.carsCount~=1 or s.isOnlineRace or not s.isSessionStarted
+      or not (l.begin or l.resumed) or not l.driver or not c.isUserControlled or c.isAIControlled
+      or inPit or l.visited or not n or n~=l.lastN or not ms or not l.lastTime or not p or not l.p
+      or not l.length or not v.stamp or not l.lastStamp or not l.lastSpeed or not v.speed then return end
+  local gap=v.stamp-l.lastStamp
+  if gap<=550 or gap>1500 or abs(ms-l.lastTime-gap)>85 then return end
+  local dist=(p-l.p)*l.length
+  local expect=(v.speed+l.lastSpeed)*gap/7200
+  if dist>1 and abs(dist-expect)<=max(5,expect*.35) then return true end
+end
 function L.update(l,v,c,s,profile,settings,t,slow)
   local ms=num(c.lapTimeMs,0,86400000)
   local n=num(c.lapCount,0,100000)
@@ -182,13 +204,22 @@ function L.update(l,v,c,s,profile,settings,t,slow)
   if n and l.lastN and n<l.lastN then
     l.best=nil;l.previous=nil;l.previousInvalid=nil;l.reference=nil;l.cut=false;l.plan=nil
   end
-  if reset then L.split(l) end
+  if reset then
+    local ok=resume(l,v,c,s,n,ms,p,inPit)
+    if v.stamp and l.lastStamp and v.stamp-l.lastStamp>550 then
+      U.report('sample gap',string.format('%.0f ms / lap=%s / %s',v.stamp-l.lastStamp,
+        n and n+1 or '-',ok and 'resume guidance' or 'await timing line'))
+    end
+    L.split(l)
+    l.resumed=ok
+  end
   l.crossed=l.lastN~=nil and n==l.lastN+1 and l.hasLine
   if l.crossed then crossing(l,c,t)
   elseif l.pending then settle(l,c,t) end
   if l.crossed or not l.lastN then
     -- Only crossings witnessed in this uninterrupted stint can start a reference lap.
     l.begin=l.crossed
+    if l.crossed then l.resumed=nil end
     l.trace=l.crossed and newTrace() or nil
     l.valid=true;l.visited=false
     l.cut=not l.crossed and l.n==n and l.cut or false
@@ -209,7 +240,7 @@ function L.update(l,v,c,s,profile,settings,t,slow)
   if l.cut or not l.driver or l.visited or not s.isSessionStarted then l.valid=false end
   if l.trace and l.valid then feed(l.trace,p,ms) end
   l.n=n;l.ms=ms;l.p=p
-  l.lastN=n;l.lastTime=ms;l.lastStamp=v.stamp
+  l.lastN=n;l.lastTime=ms;l.lastStamp=v.stamp;l.lastSpeed=v.speed
   l.sector=num(c.currentSector,0,255)
   l.lap=n and n+1 or nil
   if not l.previous then

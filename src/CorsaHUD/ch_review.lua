@@ -35,19 +35,41 @@ local function start(r)
   end
   if io.load(marker,'')~=owner then return end
   local pos=tonumber(io.load(dir..'/next.txt','')) or 1
-  if pos<1 or pos>slots or pos~=math.floor(pos) then return end
+  if pos<1 or pos>slots or pos~=math.floor(pos) then pos=1 end
+  -- A crash may leave the cursor behind. Recover from directory metadata
+  -- once, without reading the contents of the 512 slots. On an ordinary
+  -- close use the saved cursor (including on coarse timestamp filesystems).
+  local cursor,newest,last,used=0,0,nil,{}
+  io.scanDir(dir,'*',function(file,a)
+    if a.isDirectory then return end
+    local stamp=tonumber(a.lastWriteTime) or 0
+    if file=='next.txt' then cursor=stamp;return end
+    local i=tonumber(file:match('^slot%-(%d%d%d%d)%.rev$'))
+    if not i or i<1 or i>slots then return end
+    used[i]=true
+    if stamp>newest or stamp==newest and last and (i-pos)%slots>(last-pos)%slots then
+      newest=stamp;last=i
+    end
+  end)
+  if last and newest>cursor then pos=last%slots+1 end
+  if used[pos] then
+    -- Also works when Wine omits timestamps on a fresh, partial ring.
+    for n=1,slots-1 do
+      local i=(pos+n-1)%slots+1
+      if not used[i] then pos=i;break end
+    end
+  end
   return {dir=dir,pos=pos,part=0,meta=r.meta:gsub('^#CHUD\t1\t','#CHREV\t1\t'),
     lines={},notes={},bytes=0,cells={},count=0,pending=0,id=r.ext.identity}
 end
 local function flush(q,final)
   if q.count==0 and #q.notes==0 then return end
   local body=q.meta..'\t'..(q.part+1)..'\t'..q.id..'\n'..header..table.concat(q.lines)..table.concat(q.notes)..'#end\t'..q.count..'\n'
-  if #body>limit or q.pending>=3 then error('journal budget') end
+  if #body>limit or not final and q.pending>=3 then error('journal budget') end
   local path=q.dir..string.format('/slot-%04d.rev',q.pos)
   q.pos=q.pos%slots+1
-  q.part=q.part+1
+  q.part=q.part+1;q.changed=true
   q.lines={};q.notes={};q.bytes=0;q.count=0;q.setup=nil
-  if not io.save(q.dir..'/next.txt',tostring(q.pos),true) then error('journal pointer') end
   if final then
     if not io.save(path,body,true) then error('journal tail') end
   else
@@ -101,9 +123,18 @@ function J.sample(r,o,b,c)
   local ok,e=pcall(append,r,o,b,c)
   if not ok then disable(r,e) end
 end
+-- Only checkpoint at release. A forced lap flush during driving must
+-- never wait for the OS to overwrite a tiny file on the render thread.
+local function checkpoint(q,final)
+  flush(q,final)
+  if final and q.changed then
+    if not io.save(q.dir..'/next.txt',tostring(q.pos),true) then error('journal pointer') end
+    q.changed=nil
+  end
+end
 function J.flush(r,final)
   if r.review and not r.reviewOff then
-    local ok,e=pcall(flush,r.review,final)
+    local ok,e=pcall(checkpoint,r.review,final)
     if not ok then disable(r,e) end
   end
 end

@@ -78,7 +78,7 @@ function M.sync(o)
   if not t then return end
   local mode=o.settings.engineer==false and 1 or o.settings.trainerMode or 3
   if mode~=t.mode then
-    t.mode=mode;t.untilTime=nil;t.tip=nil
+    t.mode=mode;t.untilTime=nil;t.tip=nil;t.note=nil
   end
 end
 local function consecutive(t,r)
@@ -89,6 +89,7 @@ local function present(o,t,r,result,index)
   local tip={}
   for k,v in pairs(result) do tip[k]=v end
   if index then tip.title='S'..(index+1)..'  ·  '..result.title end
+  r.advised=true
   t.tip=tip;t.untilTime=o.t+require('ch_messages').coachSeconds
   U.report('trainer',fmt('lap=%d / %s / %s / peers=%d / %s',r.lap+1,tip.title,tip.id,tip.n,tip.detail))
 end
@@ -115,6 +116,16 @@ local function complete(o,t,r,ms)
     local significant=K.pick(r,nil,nil,500)
     present(o,t,r,significant)
   end
+  local clean,compared=r.clean or 0,r.compared or 0
+  local why=t.mode==1 and 'тихий режим' or r.advised and 'есть совет'
+    or clean==0 and 'нет чистых поворотов' or compared==0 and 'собираю базу'
+    or t.mode==2 and 'ниже порога' or 'без замечаний'
+  t.summary=fmt('Круг %d  ·  %s. Чистых поворотов %d из %d, со сравнением %d.',r.lap+1,why,clean,#t.zones,compared)
+  t.note=t.mode~=1 and not r.advised and (clean==0 and 'Нет чистых зон' or compared==0 and 'База пополнена'
+    or t.mode==2 and 'Ниже порога' or 'Без замечаний') or nil
+  t.noteUntil=o.t+8
+  U.report('training',fmt('lap=%d / %s / clean=%d/%d compared=%d / %s',r.lap+1,
+    r.group.env.code or '-',clean,#t.zones,compared,why))
   t.lastLap=r.lap;t.lastSet=r.tyreSet;t.sectors=r.suggestions
   t.lastGroup=r.group;t.last=result;t.follow=follow;t.results=r.results
   if t.file and (next(r.packet.turns) or next(r.packet.sectors)) then
@@ -139,6 +150,22 @@ local function blocked(o,s,c)
   end
   return false
 end
+local function idle(t,reason)
+  if t.run and not t.run.stopped then
+    t.run.stopped=true
+    U.report('training','lap='..(t.run.lap+1)..' / '..reason)
+  end
+  t.note=nil;t.badge=reason
+end
+local function progress(t,r)
+  local clean=r.clean or 0
+  if r.badgeN~=clean then
+    r.badgeN=clean
+    r.badge=fmt('%s %s  %d/%d',next(r.group.turns) and 'Тренер' or 'Сбор',
+      U.short(r.group.env.code or '',5),clean,#t.zones)
+  end
+  t.badge=r.badge
+end
 function M.update(o,s,c)
   local l,v=o.laps,o.vehicle
   if not v.driver or o.online
@@ -151,31 +178,47 @@ function M.update(o,s,c)
       or not t.file and o.book and o.book.query and t.history and t.recording
         and #t.zones>0 and ac.startBackgroundWorker and JSON then t=init(o) end
   M.sync(o)
-  if #t.zones==0 or t.loading then return end
+  if #t.zones==0 then t.badge='Нет поворотов';return end
+  if t.loading then t.badge='Тренер · загрузка';return end
   if t.tip and (not t.untilTime or o.t>=t.untilTime or v.pitLane or v.pitBox) then t.tip=nil end
   if not v.compound or not l.ms or not l.n or not l.p or not v.speed or not v.steer or not v.brake or not v.gas then
-    t.run=nil;return
+    -- One missing frame must not silence the remainder of this lap.
+    -- Exclude the interrupted corner, then resume at another valid entry.
+    if t.run then
+      t.run.sectorBad=true;t.run.turn=nil;t.run.avoid=(t.run.p or 0)+150
+      t.run.gap=true
+    end
+    t.badge='Жду телеметрию';return
   end
   local r=t.run
+  if r and l.resumed and r.segment~=l.segment and r.lap==l.n and r.tyreSet==o.tyreSet then
+    -- K.step discards the interrupted turn and suppresses that sector.
+    -- Clean, fully witnessed turns on either side can still be compared.
+    r.segment=l.segment;r.gap=true;r.sectorBad=true
+  end
   if r and (r.lap~=l.n or r.segment~=l.segment or r.tyreSet~=o.tyreSet) then
     if l.crossed and r.segment==l.segment and r.lap+1==l.n and r.tyreSet==o.tyreSet and not r.invalid then
       complete(o,t,r,l.previous)
-    end
+    else idle(t,'Со старта круга') end
     t.run=nil;r=nil
   end
   -- The finish flag can arrive in the same frame as the last crossing.
   -- Keep the summary and do not start another lap after the chequered flag.
-  if o.finished then t.run=nil;return end
-  if not o.started or not l.begin or l.visited or v.pitLane or v.pitBox then
+  if o.finished then t.run=nil;t.badge='Финиш';return end
+  if not o.started or not (l.begin or l.resumed) or l.visited or v.pitLane or v.pitBox then
+    idle(t,(v.pitLane or v.pitBox) and 'Тренер · боксы' or l.visited and 'Тренер · выезд' or 'Со старта круга')
     t.run=nil
     if not t.group or t.group.env.tyre~=v.compoundIndex or t.group.env.code~=v.compound then
+      t.summary=nil
       t.group=K.group(t.data,env(o,s,c));t.last=nil;t.results=nil;t.follow=nil;t.sectors=nil
     end
     return
   end
   if not r then
-    if l.ms>350 then return end
-    t.group=K.group(t.data,env(o,s,c))
+    if l.ms>350 then t.badge='Со старта круга';return end
+    local group=K.group(t.data,env(o,s,c))
+    if t.group~=group then t.summary=nil;t.note=nil;t.last=nil;t.results=nil;t.follow=nil;t.sectors=nil end
+    t.group=group
     r=K.new(t.zones,t.group,pressures(v),v.fuel)
     r.segment=l.segment;r.lap=l.n;r.tyreSet=o.tyreSet;r.checkAt=0
     t.run=r
@@ -185,7 +228,7 @@ function M.update(o,s,c)
   if r.invalid then return end
   if o.t>=r.checkAt then
     r.checkAt=o.t+1.5
-    if not K.matches(r.group.env,env(o,s,c)) then r.invalid=true;return end
+    if not K.matches(r.group.env,env(o,s,c)) then r.invalid=true;idle(t,'Смена условий');return end
   end
   if not cut and not v.hitEvent and (not l.sector or l.sector==r.sector) and l.ms<(r.next or 0) and (c.wheelsOutside or 0)<3 then return end
   r.next=l.ms+31
@@ -194,13 +237,14 @@ function M.update(o,s,c)
   x.sector=l.sector
   local gate=x.sector and l.sectors and x.sector<l.sectors and s.lapSplits and s.lapSplits[x.sector]
   x.split=gate and (gate-o.track.start)%1*o.track.length or nil
-  x.block=blocked(o,s,c)
+  x.block=r.gap or blocked(o,s,c);r.gap=nil
   x.dirty=cut or (c.wheelsOutside or 0)>=3
   x.tc=c.tractionControlInAction==true
   x.spin=abs(v.slip or 0)>6 or abs(v.wheels[3].slipRatio or 0)>.14 or abs(v.wheels[4].slipRatio or 0)>.14
   local p=v.position
   x.line=p and C.line(o.track,x.p,p.x,p.z)
   K.step(r,x)
+  progress(t,r)
   if r.closedSector then checkpoint(o,t,r,r.closedSector) end
 end
 function M.summary(o)
@@ -209,6 +253,7 @@ function M.summary(o)
   if t.loading then ui.text('Загружаю историю поворотов…');return end
   if t.error then ui.textWrapped('История поворотов недоступна. Сравнение только в этой сессии.') end
   if #t.zones==0 then ui.textWrapped('Недостаточно данных о поворотах трассы.');return end
+  if t.summary then ui.textWrapped(t.summary) end
   local recent=t.tip or t.last
   if recent then ui.text(recent.title);ui.textWrapped(recent.detail) end
   if t.follow and t.follow.change and t.follow~=t.last then

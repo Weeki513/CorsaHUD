@@ -54,7 +54,7 @@ local function create(r,ctx,ai)
   end
   if not r.path then return stop(r,'CREATE') end
   local track=ctx.track
-  r.recordPath=nil;r.priorPath=nil;r.fastPath=nil
+  r.recordPath=nil;r.priorPath=nil;r.fastPath=nil;r.paths=nil;r.pathVersion=0
   r.ai=ai;r.filename=nil;r.sourceSegment=nil;r.part=0;r.rows=0;r.segment=0
   r.meta=table.concat({'#CHUD','1',r.key,U.clean(ctx.profile.id),U.clean(track.id),
     U.clean(track.layout),ctx.profile.profile,track.length or 0,track.start or 0,ai and 'AI' or 'DRIVER',
@@ -149,7 +149,7 @@ function R.step(r,ctx,c,s)
   if now==r.lastStamp then return end
   -- Record the guide independently of the 20 Hz telemetry writer.
   if r.ext and r.ext.live and settings.history and not ai and not r.noTrail then
-    local ok=pcall(Trail.sample,r,l,c)
+    local ok=pcall(Trail.sample,r,l,c,ctx,s)
     if not ok then r.noTrail=true;U.report('guide','recording unavailable') end
   end
   if now>=r.nextT or v.hitEvent or v.gain>0.001 or l.crossed then

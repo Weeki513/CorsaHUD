@@ -1,4 +1,4 @@
--- CorsaHUD 3.0.0 for AC / CSP 0.2.5. Offline orders require explicit confirmation. No controller hooks.
+-- CorsaHUD 3.0.1 for AC / CSP 0.2.5. Offline orders require explicit confirmation. No controller hooks.
 local U=require('ch_utils')
 local H=require('ch_state')
 local N=require('ch_native')
@@ -93,7 +93,7 @@ local function draw()
   if not l or l.camera~=camera or l.width~=z.x or l.height~=z.y or l.size~=cfg.size or l.edge~=cfg.edge
     or l.density~=cfg.density or l.typeSize~=cfg.typeSize or l.alpha~=cfg.alpha or l.tyreSize~=cfg.tyreSize
     or l.f1RowDrop~=cfg.f1RowDrop or l.f1RadarDrop~=cfg.f1RadarDrop
-    or l.raceTiming~=cfg.raceTiming or l.graph~=cfg.graph or l.dialOffset~=cfg.dialOffset or l.radarOffset~=(camera=='F1' and cfg.radarOffset or cfg.otherRadarOffset) then
+    or l.trainingStatus~=cfg.trainingStatus or l.raceTiming~=cfg.raceTiming or l.graph~=cfg.graph or l.dialOffset~=cfg.dialOffset or l.radarOffset~=(camera=='F1' and cfg.radarOffset or cfg.otherRadarOffset) then
     Cache.clear(ctx)
     ctx.layout=Layout.solve(z.x,z.y,cfg.size,cfg.edge,cfg.density,cfg.typeSize,camera,cfg)
     ctx.layout.alpha=cfg.alpha
@@ -141,4 +141,4 @@ ac.onRelease(function()
   hide()
   H.finish(ctx)
 end)
-U.report('loaded','3.0.0 CSP '..tostring(ac.getPatchVersion())..' / '..tostring(ac.getPatchVersionCode()))
+U.report('loaded','3.0.1 CSP '..tostring(ac.getPatchVersion())..' / '..tostring(ac.getPatchVersionCode()))

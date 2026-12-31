@@ -47,13 +47,16 @@ rear(18.6,.3);assert(g.nearN==0)
 local meter=Cost.new()
 local sim={carsCount=24,fps=90,cpuOccupancy=75,physicsLate=0}
 for i=1,481 do
+  F.sim.time=F.sim.time+(i==8 and 660 or 10)
   sim.fps=i==8 and 47 or 90;sim.cpuOccupancy=i==8 and 99 or 75
-  Cost.add(meter,i,os.preciseClock()-(i==13 and .008 or 0),false,nil,.000034,nil,.000012,nil,nil,nil,i==13 and 'image' or nil)
+  Cost.add(meter,i,os.preciseClock()-(i==13 and .008 or i==7 and .003 or 0),false,nil,.000034,nil,.000012,nil,nil,i==7 and .002 or nil,i==13 and 'image' or nil)
   Cost.add(meter,i,os.preciseClock(),true,sim,nil,{full=.000040,near=.000061,map=.000102,radar=i%2==0 and .0001 or 0,mirror=.000155})
 end
 local report=F.logs[#F.logs]
+assert(F.logs[#F.logs-1]:find('longestMs=660.00 frame=8 prevHudMs=3.000 prevRecord=2.000',1,true))
 assert(report:find('hudFrame=13 fps=90.00',1,true) and report:find('pit=image',1,true))
 assert(report:find('fpsFrame=8 fps=47.00',1,true))
+assert(report:match('fpsFrame=8 .-prevHudMs=3%.000 prevRecord=2%.000 prevDraw=0%.000'))
 assert(report:find('fps_min=47.00 cpuOccupancy_max=99.00',1,true))
 assert(report:find('detail ms fullMap=0.040 nearMap=0.061 radarCalc=0.012',1,true))
 assert(report:find('within draw ms map=0.102 radar=0.050 mirror=0.155',1,true))

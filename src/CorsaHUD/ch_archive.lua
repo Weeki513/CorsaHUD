@@ -258,6 +258,11 @@ function A.aggregate(out,t,c,key)
         end
         if wear>0 and near(b.wearRate,c.wearRate,.001) then g.wear[#g.wear+1]=wear end
         if not g.fast or b.ms<g.fast.ms then g.fast=copy(b,key) end
+        -- A faster time-only PR must not erase the last renderable lap.
+        if c.guide and b.trail and b.trace and (not g.playable or b.ms<g.playable.ms) then
+          g.playable={ms=b.ms,code=b.code,tyre=b.tyre,trace=b.trace,trail=b.trail,braking=b.braking,
+            segment=b.segment,lap=b.lap+1,src=key}
+        end
         if same(prev,b) and same(prior,prev) then
           local avg=(prior.ms+prev.ms+b.ms)/3
           local sd=sqrt(((prior.ms-avg)^2+(prev.ms-avg)^2+(b.ms-avg)^2)/3)
@@ -314,6 +319,10 @@ function A.finish(out)
   out.pitLoss=median(out.transit);out.stops=#out.transit;out.transit=nil
   for _,g in pairs(out.tyres) do
     if g.fast then g.fast.trace=Reference.unpack(g.fast.trace,g.fast.ms) end
+    if g.playable then
+      if g.fast and g.fast.trace and g.fast.trail==g.playable.trail then g.playable=nil
+      else g.playable.trace=Reference.unpack(g.playable.trace,g.playable.ms) end
+    end
     Compare.finish(g)
     if g.thermal and #g.thermal[1]>=3 then
       g.coreN=#g.thermal[1];g.typicalCore={}
@@ -435,9 +444,21 @@ function A.collect(c)
     local ok,fine=pcall(Reference.legacy,c,g.fast)
     if ok and fine then g.fast.trace=fine end
   end
-  if g and g.fast and c.guide and (not g.fast.trail or g.fast.braking==nil) then
-    local ok,trail,pedal=pcall(require('ch_trail').recover,c,g.fast)
-    if ok and trail then g.fast.trail=trail;g.fast.braking=pedal end
+  if c.guide then
+    local path=g and g.fast
+    if not path or not path.trace then
+      path=g and g.playable
+      if not path and c.fallback then
+        for _,group in pairs(out.tyres) do
+          local b=group.playable or group.fast
+          if b and b.trace and b.trail and (not path or b.ms<path.ms) then path=b end
+        end
+      end
+    end
+    if path and (not path.trail or path.braking==nil) then
+      local ok,trail,pedal=pcall(require('ch_trail').recover,c,path)
+      if ok and trail then path.trail=trail;path.braking=pedal end
+    end
   end
   return out
 end

@@ -23,7 +23,7 @@ function M.release(o)
 end
 local function fail(g,msg)
   visible(g,false)
-  g.error=true;g.status='Призрак недоступен для этой модели'
+  g.error=true;g.badge='Призрак недост.';g.status='Призрак недоступен для этой модели'
   U.report('guide','unavailable '..tostring(msg))
 end
 local function name(cfg,index)
@@ -107,12 +107,42 @@ local function loadModel(g,id)
   end)
   if not ok then g.loading=false;fail(g,why) end
 end
-local function match(o)
-  local pb=o.laps.personal
-  local b=o.rec and o.rec.fastPath
-  local v=o.vehicle
-  if b and b.tyre==v.compoundIndex and b.code==v.compound and (not pb or b.ms<pb.ms) then return b end
-  if pb and pb.tyre==v.compoundIndex and pb.code==v.compound then return pb end
+-- Lookup is only repeated on a new archive, compound, or recorded line.
+-- All library candidates were matched to this car/layout and conditions by
+-- the worker. A fallback never becomes the reference for timing or setups.
+local function match(o,g)
+  local pb,r,v=o.laps.personal,o.rec,o.vehicle
+  local data=o.book and o.book.data
+  local mode=o.settings.ghostMode or 2
+  local fallback=mode~=1 and o.settings.ghostFallback~=false
+  local version=r and r.pathVersion
+  local fast=r and r.fastPath
+  if g.scanned and g.data==data and g.book==o.book and g.pb==pb and g.version==version
+      and g.fast==fast and g.tyre==v.compoundIndex and g.code==v.compound
+      and g.pickMode==mode and g.allowOther==fallback then return g.picked end
+  g.scanned=true;g.data=data;g.book=o.book;g.pb=pb;g.fast=fast;g.version=version
+  g.tyre=v.compoundIndex;g.code=v.compound;g.pickMode=mode;g.allowOther=fallback
+  local best,exact
+  local q=o.book and o.book.query
+  local function consider(b)
+    if not b or type(b.trail)~='string' or type(b.trace)~='table' or #b.trace==0
+        or type(b.ms)~='number' or type(b.code)~='string' or not b.tyre
+        or g.rejected and g.rejected[b] or not Trail.similar(b.env,q) then return end
+    local same=b.tyre==g.tyre and b.code==g.code
+    if mode==1 and b.visual then return end
+    if not same and (not fallback or exact or b.tyre==g.tyre or not g.code or not g.tyre) then return end
+    if not best or same and not exact or b.ms<best.ms
+        or b.ms==best.ms and (best.visual and not b.visual or not best.braking and b.braking) then
+      best=b;exact=same
+    end
+  end
+  consider(pb);consider(fast)
+  if r and r.paths then for _,b in pairs(r.paths) do consider(b) end end
+  if data and data.tyres then
+    for _,group in pairs(data.tyres) do consider(group.fast);consider(group.playable) end
+  end
+  g.picked=best
+  return best
 end
 local function progress(trace,t)
   local lo,hi=0,#trace
@@ -146,17 +176,19 @@ end
 -- Record and training advance on lap time. The latter only repositions
 -- at a witnessed sector boundary, with a brief cross-fade to empty space.
 -- Chase rounds the cap over its final 100 ms. The cap never affects deltas.
-function M.play(g,l,ref,cfg)
+function M.play(g,l,ref,cfg,out)
   local mode=cfg.ghostMode or 2
   local ms=l.ms
-  if g.mode~=mode or g.lap~=l.n or g.segment~=l.segment or g.at and ms<g.at then
-    g.mode=mode;g.lap=l.n;g.segment=l.segment;g.shift=0;g.sector=nil;g.seek=nil;g.prev=nil
+  if g.mode~=mode or g.out~=out or g.lap~=l.n or g.segment~=l.segment or g.at and ms<g.at then
+    g.mode=mode;g.out=out;g.lap=l.n;g.segment=l.segment;g.shift=0;g.sector=nil;g.seek=nil;g.prev=nil
+    -- On a practice out-lap the clocks can differ by the entire pit stop.
+    -- Align once on rejoining, then play at recorded pace until the line.
+    if out then g.shift=ms-ref-300 end
   end
   g.at=ms
-  local t=ms
+  local t=ms-(g.shift or 0)
   local fade=1
   if mode==2 then
-    t=ms-(g.shift or 0)
     local limit=(cfg.ghostReset or 5)*100
     if l.sector and g.sector and l.sector==g.sector+1 and t-ref>limit then
       g.seek=ms;g.target=ms-ref-min(300,limit*.7)
@@ -172,8 +204,8 @@ function M.play(g,l,ref,cfg)
     end
   elseif mode==3 and (cfg.ghostLimit or 0)>0 then
     local cap=ref+cfg.ghostLimit*100
-    local d=ms-cap
-    if d>100 then t=cap elseif d> -100 then t=ms-(d+100)^2/400 end
+    local d=t-cap
+    if d>100 then t=cap elseif d> -100 then t=t-(d+100)^2/400 end
     if g.prev and t<g.prev and g.prev-t<150 then t=min(cap,g.prev) end
   end
   g.prev=t
@@ -226,7 +258,7 @@ function M.update(o,s,c)
     o.guide=g
     local cfg=ac.INIConfig.raceConfig()
     if cfg and cfg:get('GHOST_CAR','PLAYING',0)==1 then
-      g.error=true;g.status='Включён штатный призрак AC';return
+      g.error=true;g.badge='Призрак AC';g.status='Включён штатный призрак AC';return
     end
   end
   if g.error then return end
@@ -234,30 +266,57 @@ function M.update(o,s,c)
   if book and book.query and not book.query.guide and not book.loading and not g.requested then
     g.requested=true;Book.read(o,s,c,true);book=o.book
   end
-  if book and book.loading then g.status='Ищу лучший круг…';visible(g,false);return end
-  local b=match(o)
-  if not b or not b.trace or not b.trail then
-    g.status='Нужна полная запись чистого круга';visible(g,false);return
-  end
-  if g.ref~=b then
-    visible(g,false)
-    g.ref=b;g.line=Trail.decode(b.trail,b.ms);g.events=Trail.events(b.braking,b.ms);g.mode=nil
-    if not g.line then g.status='Неполная запись траектории';return end
-    if g.line.ground then g.line.road={} end
-    U.report('guide','PR '..U.time(b.ms)..' / '..g.line.n..(g.line.ground and ' XZ' or ' XYZ')..' / brake edges='..(g.events and #g.events or '-'))
-  end
-  if not g.line then return end
-  if not g.node then loadModel(g,o.profile.id);return end
-  if not g.ready then return end
-  if g.statusRef~=b then g.status='Рекорд '..U.time(b.ms)..'  ·  со старта круга';g.statusRef=b end
   local v,l=o.vehicle,o.laps
-  if not o.started or not l.hasLine or not l.begin or l.visited or v.pitLane or v.pitBox
-      or not l.p or not l.ms or not v.speed or v.speed<5 or (s.focusedCar and s.focusedCar~=0) then
+  if book and book.loading then
+    g.status='Ищу лучший круг…';g.badge='Призрак · поиск';visible(g,false);return
+  end
+  local b=match(o,g)
+  if not b then
+    g.status='Нужна полная запись чистого круга';g.badge='Нет траектории'
+    if not g.waiting then U.report('guide','waiting for usable lap / '..tostring(v.compound));g.waiting=true end
     visible(g,false);return
   end
-  local ref,_,_,duration=L.referenceAt(l,l.p)
-  if not ref or duration~=b.ms then visible(g,false);return end
-  local at,alpha=M.play(g,l,ref,o.settings)
-  visible(g,alpha>.001 and place(g,l,v,at,alpha))
+  g.waiting=nil
+  local other=b.tyre~=v.compoundIndex
+  if g.ref~=b or g.other~=other then
+    local reuse=g.line and g.ref and g.ref.ms==b.ms and g.ref.trail==b.trail
+    if not reuse then
+      visible(g,false)
+      g.line=Trail.decode(b.trail,b.ms);g.mode=nil
+      if not g.line then
+        g.rejected=g.rejected or setmetatable({},{__mode='k'})
+        g.rejected[b]=true;g.scanned=false;g.ref=nil;g.other=nil;g.status='Неполная запись траектории';g.badge='Нет траектории'
+        U.report('guide','skipped incomplete line');return
+      end
+      if g.line.ground then g.line.road={} end
+    end
+    g.ref=b;g.other=other;g.events=Trail.events(b.braking,b.ms)
+    local code=U.short(b.code,6)
+    g.label=(other and 'Ориентир ' or 'Призрак ')..code
+    g.detail=g.label..'  ·  '..U.time(b.ms)..(other and '  ·  другой состав' or b.visual and '  ·  этот заезд' or '')
+    g.behind=other and g.label or 'Призрак сзади'
+    U.report('guide',(other and 'fallback ' or b.visual and 'session ' or 'line ')..U.time(b.ms)..' / '..code..
+      ' on '..tostring(v.compound)..' / '..g.line.n..(g.line.ground and ' XZ' or ' XYZ')..' / brake edges='..(g.events and #g.events or '-'))
+  end
+  if not g.node then g.badge='Загрузка модели';loadModel(g,o.profile.id);return end
+  if not g.ready then g.badge='Загрузка модели';return end
+  g.status=g.detail
+  local out=l.visited and (o.settings.ghostMode or 2)~=1 and l.begin
+  if l.resumed and g.lap==l.n and g.segment~=l.segment then g.segment=l.segment end
+  if not o.started or not l.hasLine or not (l.begin or l.resumed) or l.visited and not out or v.pitLane or v.pitBox
+      or not l.p or not l.ms or not v.speed or v.speed<(out and 35 or 5) or (s.focusedCar and s.focusedCar~=0) then
+    g.badge=(v.pitLane or v.pitBox) and 'Призрак · пит' or 'Призрак · старт'
+    if v.pitLane or v.pitBox then g.mode=nil end
+    visible(g,false);return
+  end
+  local ref=L.timeAt(b.trace,l.p)
+  if not ref then g.badge='Нет привязки';visible(g,false);return end
+  local at,alpha=M.play(g,l,ref,o.settings,out)
+  local on=alpha>.001 and place(g,l,v,at,alpha)
+  visible(g,on)
+  if at>g.line.last then g.badge='Уже на финише'
+  elseif abs(at-ref)<100 then g.badge='Рядом · скрыт'
+  elseif at<ref then g.badge=g.behind
+  else g.badge=g.label end
 end
 return M

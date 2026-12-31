@@ -4,7 +4,7 @@ import argparse, base64, datetime as dt, hashlib, json, os, re, shutil, subproce
 import garage
 
 BUNDLE = Path(__file__).resolve().parents[1]
-VERSION = "3.0.0"
+VERSION = "3.0.1"
 DOCS = Path.home()/"Documents"/"Assetto Corsa"
 APP = Path("apps/lua/CorsaHUD")
 STAMP = ".corsahud.json"

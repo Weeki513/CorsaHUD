@@ -39,6 +39,7 @@ function B.read(o,s,c,force)
   local okSetup,setup=pcall(Capture.setup)
   config.setup=okSetup and setup or ''
   config.guide=o.settings.ghost and s.raceSessionType==1 and s.carsCount==1 or false
+  config.fallback=config.guide and o.settings.ghostFallback~=false
   local target=P.targets(o.vehicle.systems,tyre)
   if target and target.front and target.rear then
     config.targets={target.front,target.front,target.rear,target.rear}

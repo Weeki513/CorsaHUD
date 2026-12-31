@@ -239,7 +239,11 @@ local function close(r,x,z,q)
   result.sector=r.sector
   if r.closedSector and q.last<=r.boundary then result.sector=r.closedSector end
   r.results[q.key]=result
-  if not z.dirty then r.packet.turns[q.key]=row end
+  if result.n>0 then r.compared=(r.compared or 0)+1 end
+  if not z.dirty then
+    r.packet.turns[q.key]=row
+    r.clean=(r.clean or 0)+1
+  end
 end
 function M.new(zones,g,psi,fuel)
   return {zones=zones,group=g,index=1,results={},psi=psi,fuel=fuel,packet={turns={},sectors={}},

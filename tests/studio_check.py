@@ -19,6 +19,17 @@ local F=require('fixture')
 local S,H=require('ch_settings'),require('ch_state')
 local E,J=require('ch_engineer'),require('ch_review')
 local c,s=F.car,F.sim
+local was=io.save
+local pointers,blocks=0,0
+io.save=function(k,body,...)
+  if k:match('/review/next%.txt$') then pointers=pointers+1 end
+  return was(k,body,...)
+end
+local async=io.saveAsync
+io.saveAsync=function(k,body,...)
+  if k:match('/review/slot%-%d+%.rev$') then blocks=blocks+1 end
+  return async(k,body,...)
+end
 function io.move(a,b)
   if not F.files[a] then return false end
   F.files[b]=F.files[a];F.files[a]=nil;return true
@@ -73,7 +84,14 @@ for lap=0,6 do
   end
 end
 assert(not o.rec.error and not o.rec.extError and not o.rec.reviewOff,table.concat(F.logs,' / '))
+local q=o.rec.review
+assert(pointers==0)
+if q then
+  J.flush(o.rec,false)
+  assert(blocks>5 and pointers==0 and q.count==0)
+end
 H.finish(o)
+if q then assert(pointers==1 and tonumber(F.files[q.dir..'/next.txt'])==q.pos) end
 return F.files
 """)
 
@@ -119,7 +137,50 @@ def check(root):
     return s
 
 
+def interrupted():
+    vm=lua51.LuaRuntime(unpack_returned_tuples=True)
+    vm.execute(r"""
+package.path='./src/CorsaHUD/?.lua;./tests/?.lua;'..package.path
+local F,J=require('fixture'),require('ch_review')
+require('ch_capture')
+local o={settings={history=true},vehicle={}}
+local function start()
+  local r={meta='#CHUD',ext={identity='test'},ring={},rows=1}
+  J.sample(r,o,{},{});assert(not r.reviewOff)
+  return r
+end
+local r=start()
+local base=r.review.dir..'/'
+io.save(base..'next.txt','1')
+J.flush(r,false)
+assert(io.load(base..'next.txt')=='1' and r.review.pos==2)
+-- No final callback at all. Even a filesystem without mtimes must skip slot one.
+local s=start()
+assert(s.review.pos==2)
+local names={}
+for i=1,512 do names[('slot-%04d.rev'):format(i)]=1 end
+names['next.txt']=20;names['slot-0512.rev']=30
+names['slot-0999.rev']=90;names['unrelated']=95
+function io.scanDir(_,_,callback)
+  for name,stamp in pairs(names) do callback(name,{lastWriteTime=stamp}) end
+end
+io.save(base..'next.txt','511')
+local t=start();assert(t.review.pos==1)
+names['slot-0001.rev']=30
+local u=start();assert(u.review.pos==2)
+names['next.txt']=50
+local v=start();assert(v.review.pos==511)
+J.flush(v,true)
+assert(io.load(base..'next.txt')=='512')
+io.save(base..'owner.txt','another app')
+local other={meta='#CHUD',ext={identity='test'},ring={}}
+J.sample(other,o,{},{})
+assert(other.reviewOff and not other.review)
+""")
+
+
 if __name__=='__main__':
+    interrupted()
     for pref in ('history\t0\n','telemetry\t0\n'):
         assert not any('/review/' in k for k in race(pref))
     with tempfile.TemporaryDirectory() as tmp:

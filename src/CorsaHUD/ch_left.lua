@@ -63,7 +63,21 @@ end
 function A.practice(o)
   local v,l=o.vehicle,o.laps
   local chart=o.settings.graph
-  P.panel(312,chart and 186 or 110)
+  local base=chart and 186 or 110
+  local coach,guide
+  if o.settings.trainingStatus~=false and o.profile.type==1 and not o.profile.preset.standings and not o.online then
+    local t,g=o.trainer,o.guide
+    if t and t.mode~=1 then coach=t.note and o.t<t.noteUntil and t.note or t.badge end
+    guide=g and g.badge
+    if o.failed and o.failed.trainer then coach='Тренер · ошибка' end
+    if o.failed and o.failed.guide then guide='Призрак · ошибка' end
+  end
+  P.panel(312,base+((coach or guide) and 26 or 0))
+  if coach or guide then
+    P.rect(10,base,292,1,C.line)
+    if coach then P.text(12,base+1,guide and 139 or 288,22,coach,15,C.paper) end
+    if guide then P.right(coach and 154 or 12,base+1,coach and 146 or 288,22,guide,15,o.guide and o.guide.other and C.frost or C.paper) end
+  end
   if l.hasLine then
     if o.profile.preset.standings and l.total and not o.timed then
       P.text(13,3,140,23,'LAP  '..P.int(l.lap and min(l.lap,l.total))..' / '..P.int(l.total),17,C.mid)

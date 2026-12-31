@@ -62,6 +62,24 @@ assert(#events==2 and not tr.brake(events,4700) and tr.brake(events,5000) and no
 local x,y,z=require('ch_trail').sampleAt(path,10000)
 assert(math.abs(x+60)<.02 and math.abs(y-1.25)<.011 and math.abs(z)<.02)
 assert(not g.stable.trail and g.fast.trace and #g.fast.trace==1500)
+-- A faster lap without a recorded model path may set the time, but
+-- must leave the last usable geometry available to a training session.
+local lib=require('ch_library')
+local q=o.book.query
+local _,file=lib.id(q)
+local stored=JSON.parse(io.load(q.cache..'/'..file))
+local faster
+for _,lap in ipairs(stored.laps) do if lap.ms==pb then faster=lap end end
+assert(faster and faster.trail)
+faster.ms=pb-10;faster.lap=20;faster.trail=nil;faster.braking=nil;faster.trace=nil
+faster.setup=stored.setups[faster.setup]
+q.run='ch-1777009999-1'
+q.items=JSON.stringify({laps={faster},stops={}})
+assert(lib.store(q)=='OK')
+o.settings.ghost=true;B.read(o,s,c,true)
+local h=B.current(o)
+assert(h.fast.ms==pb-10 and not h.fast.trail and h.playable and h.playable.ms==pb)
+assert(tr.decode(h.playable.trail,pb) and #h.playable.trace==1500)
 s.roadTemperature=51;B.read(o,s,c,true);assert(not B.current(o))
 H.finish(o)
 return F.files

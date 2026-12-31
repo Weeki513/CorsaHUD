@@ -139,7 +139,7 @@ function M.store(c)
   -- Replay data yields space to driver history before any laps are removed.
   local records={}
   for _,b in ipairs(data.laps) do
-    if not b.sensorOnly and not b.changed then
+    if b.trace and b.trail and not b.sensorOnly and not b.changed then
       local k=table.concat({b.tyre,b.code,math.floor((b.temp or 0)/5),math.floor((b.wet or 0)*8),b.wearRate or -1,b.fuelRate or -1},'/')
       local prior=records[k]
       if not prior or prior.ms>b.ms then

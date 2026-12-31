@@ -143,6 +143,8 @@ local function modules(o,n)
     if mode~=cfg.ghostMode then cfg.ghostMode=mode;cfg.dirty=true end
     scale(cfg,'ghostAlpha','Непрозрачность призрака',4,45,'%.0f%%')
     if mode~=1 then
+      toggle(cfg,'ghostFallback','Ориентир на другом составе')
+      if cfg.ghostFallback then ui.textWrapped('Если своей траектории на текущих шинах ещё нет, подставим твой круг на другом составе. На дельту это не влияет.') end
       local train=mode==2
       local key=train and 'ghostReset' or 'ghostLimit'
       ui.setNextItemWidth(195)
@@ -153,8 +155,8 @@ local function modules(o,n)
         cfg.dirty=true
       end
     end
-    ui.textWrapped(mode==2 and 'Темп PR. Если отстанешь сильнее порога, в начале нового сектора призрак вернётся ближе.'
-      or mode==3 and cfg.ghostLimit>0 and 'Предел от 0,2 с. Ноль снимает ограничение. Дельта всегда к PR.'
+    ui.textWrapped(mode==2 and 'Темп записи. Если отстанешь сильнее порога, в начале нового сектора призрак вернётся ближе.'
+      or mode==3 and cfg.ghostLimit>0 and 'Предел от 0,2 с. Ноль снимает ограничение. Дельта считается отдельно.'
       or 'Темп личного рекорда без ограничения отрыва.')
     local g=o.guide
     ui.textWrapped((not cfg.engineer or not cfg.history) and 'Включи инженера и личную историю'
@@ -186,6 +188,8 @@ local function trainerOptions(o)
   ui.textWrapped(cfg.engineer and trainerHelp[cfg.trainerMode] or 'Инженер выключен. Подсказки тренера отключены.')
   ui.textWrapped(cfg.history and cfg.telemetry and 'Статистика собирается во всех режимах.'
     or 'Статистика только в этом заезде. Для сохранения включи личную историю и запись телеметрии.')
+  toggle(cfg,'trainingStatus','Статус тренера и призрака в практике')
+  if cfg.trainingStatus then ui.textWrapped('Под таймингом видно, сколько чистых поворотов разобрано за круг. «Ориентир» означает другой состав шин.') end
   require('ch_trainer').summary(o)
   ui.separator()
 end

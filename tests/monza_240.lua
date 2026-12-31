@@ -95,6 +95,25 @@ do
   o.settings.telemetry=false;step(o,1020,1);assert(not o.trainer.file)
   o.online=true;step(o,1030,1);assert(not o.trainer)
 end
+-- A missing channel or a short recorded interruption excludes that
+-- turn, then the same lesson can continue without muting the whole lap.
+do
+  local o=create(3)
+  local t=o.trainer
+  local r=t.run
+  assert(t.badge:find('0/3',1,true))
+  o.vehicle.steer=nil;step(o,500,0)
+  assert(t.run==r and r.gap and t.badge=='Жду телеметрию')
+  o.vehicle.steer=0;step(o,560,0)
+  assert(t.run==r and not r.gap and r.sectorBad)
+  o.laps.segment=2;o.laps.begin=false;o.laps.resumed=true
+  step(o,1250,0)
+  assert(t.run==r and r.segment==2 and r.avoid>r.p)
+  o.vehicle.pitLane=true;step(o,2000,0)
+  assert(not t.run and t.badge=='Тренер · боксы')
+  o.vehicle.pitLane=false;o.laps.visited=true;step(o,2600,0)
+  assert(not t.run and t.badge=='Тренер · выезд')
+end
 -- Exercise the actual settings tab and its save path.
 do
   local H=require('ch_state')
@@ -110,5 +129,12 @@ do
     opts.draw(o,{},{});assert(seen==4 and o.settings.trainerMode==i and o.settings.dirty)
     assert(S.save(o.settings) and S.load().trainerMode==i)
   end
+  ui.radioButton=function()return false end
+  ui.checkbox=function(key) return key:find('Статус тренера',1,true)~=nil end
+  opts.draw(o,{},{});assert(o.settings.trainingStatus==false and S.save(o.settings) and not S.load().trainingStatus)
+  ui.beginTabItem=function(label) return label=='Приборы' end
+  o.settings.ghost=true
+  ui.checkbox=function(key) return key:find('Ориентир на другом',1,true)~=nil end
+  opts.draw(o,{},{});assert(o.settings.ghostFallback==false and S.save(o.settings) and not S.load().ghostFallback)
 end
 return 'PASS trainer modes, default, migration, threshold, sector jitter, finish, identical collection, sound, settings UI'

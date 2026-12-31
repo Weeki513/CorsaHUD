@@ -121,7 +121,7 @@ local function sample(r,o,c,s)
   Journal.sample(r,o,b,c)
   local line=snapshot..table.concat(b,'\t')
   if r.ring and (a.bytes or 0)+#line+#a.meta+#header+192>Ring.ch2 then
-    X.flush(r,false,true)
+    X.flush(r,false,true,true)
     if snapshot=='' then line='#setup\t'..r.rows..'\t'..a.setup..'\n'..line end
   end
   a.lines[#a.lines+1]=line
@@ -162,8 +162,8 @@ local function write(r,final,force)
     end)
   end
 end
-function X.flush(r,final,force)
-  if final or force then Journal.flush(r,final) end
+function X.flush(r,final,force,extOnly)
+  if final or force and not extOnly then Journal.flush(r,final) end
   local ok,e=pcall(write,r,final,force)
   if not ok then fail(r,e) end
 end
