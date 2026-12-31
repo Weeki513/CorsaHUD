@@ -222,7 +222,8 @@ local function details(o)
     ui.text(names[i]..'   '..summary..'   ·   '..value(w.psi,'%.1f')..' / '..value(w.target)..' PSI')
     local advice=Pressure.service(q,w)
     if advice and advice.delta and advice.measured and w.target and w.static then
-      if advice~=q then ui.textWrapped('   Для следующей смены · по стабильным участкам') end
+      if advice.sustained then ui.textWrapped('   Устойчивое отклонение на обеих половинах круга')
+      elseif advice~=q then ui.textWrapped('   Сохранена поправка по повторным проездам') end
       local q=advice
       local grid=t.grids and t.grids[i]
       ui.textWrapped(fmt('   Среднее %.1f  ·  до цели %+.1f PSI',q.measured,w.target-q.measured))
@@ -231,7 +232,7 @@ local function details(o)
     elseif q and q.ready and q.side and q.side~=0 and q.proof then
       local n=(q.side==1 and q.proof.high or q.proof.low) or 0
       if not q.confirmed and n<3 then
-        ui.textWrapped(fmt('   Сравниваю два круга. Совпало участков %d из 3.',math.min(n,3)))
+        ui.textWrapped(fmt('   Повторные проезды  ·  совпадений %d из 3',math.min(n,3)))
       end
     end
     ui.text('       Развал '..value(w.camber,'%.2f')..'°     Схождение '..value(w.toe,'%.2f')..'°')

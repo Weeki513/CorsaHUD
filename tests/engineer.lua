@@ -3,6 +3,12 @@ local F=dofile('tests/draw.lua')
 local E,H,N,S,L,P=require('ch_engineer'),require('ch_state'),require('ch_notices'),require('ch_settings'),require('ch_layout'),require('ch_paint')
 local c,s=F.car,F.sim
 s.raceSessionType=3;s.cameraMode=2;s.driveableCameraMode=2
+local spinners={}
+for i,label in ipairs({'LF','RF','LR','RR'}) do
+  c.wheels[i-1].tyreStaticPressure=({18,20,17,20})[i]
+  spinners[i]={name='PRESSURE_'..label,min=15,max=45,step=1}
+end
+function ac.getSetupSpinners() return spinners end
 local o=H.new(S.decode('telemetry\t0\naudio\t0'))
 local x,y,press=0,0,false
 ac.GamepadButton={RightThumb=128};ac.GamepadAxis={RightThumbX=4,RightThumbY=5}
@@ -48,7 +54,20 @@ assert(a.screen=='edit' and a.mode==2 and a.plan.body==1 and a.plan.susp)
 stick(0,-1);assert(a.cursor==2)
 stick(0,-1);assert(a.cursor==3)
 stick(1,0);assert(a.plan.fuel==1)
-stick(0,-1);stick(1,0);assert(a.plan.tyre==1)
+-- First horizontal click in a keep-tyres order must work on its own.
+-- Validate the menu target after real pad navigation and across refresh.
+for i=4,8 do stick(0,-1) end
+assert(a.cursor==8 and a.plan.tyre==0 and E.value(a,8)=='20 PSI')
+stick(-1,0)
+assert(a.plan.tyre==a.current and E.value(a,8):find('19 PSI') and a.plan.psi[4]==-1)
+assert(a.plan.fuel==1 and a.plan.susp and a.plan.body==1)
+local target=assert(require('ch_pit_plan').target(o,a,a.plan))
+assert(target.replace and target[3]==18 and target[4]==20 and target[5]==17 and target[6]==19)
+tick(250)
+assert(a.plan.psi[4]==-1 and a.plan.tyre==a.current)
+stick(1,0);assert(a.plan.tyre==0 and a.plan.psi[4]==0)
+for i=1,4 do stick(0,1) end
+stick(1,0);assert(a.plan.tyre==1)
 stick(0,-1);stick(-1,0);assert(a.plan.psi[1]==-1)
 P.use(layout.advisor);require('ch_engineer_view').draw(o)
 click()

@@ -72,20 +72,24 @@ local function sample(q,w,dt)
 end
 -- One rolling lap split into twenty equal distances. This stabilizes advice
 -- even for a whole axle that never enters the published temperature window.
-local function distance(q,w,t,step,clean)
+local function distance(q,w,t,step,clean,dt)
   if not step or not w.supported or not w.core or not w.psi or not w.band or w.blown then q.bins=nil;return end
   local a=q.bins
   if not a then
-    a={p={},t={},next=t.metres+step,n=0,partP=0,partT=0,k=0}
+    a={p={},t={},seconds={},duration=0,next=t.metres+step,n=0,partP=0,partT=0,k=0}
     q.bins=a
   end
   a.seen=(a.seen or 0)+1
-  if clean then a.partP=a.partP+w.psi;a.partT=a.partT+w.core;a.k=a.k+1 end
+  if clean then
+    a.partP=a.partP+w.psi;a.partT=a.partT+w.core;a.k=a.k+1
+    if t.seconds>=60 and t.metres>=1000 then a.duration=a.duration+dt end
+  end
   if t.metres<a.next then return end
   local at=a.n%20+1
   local enough=a.k>=.5*a.seen
   a.seen=0
   a.p[at]=enough and a.partP/a.k or nil;a.t[at]=enough and a.partT/a.k or nil
+  a.seconds[at]=enough and a.duration or 0;a.duration=0
   a.n=a.n+1;a.next=a.next+step;a.partP=0;a.partT=0;a.k=0
   if a.n<20 then return end
   local p0,p1,t0,t1,n0,n1=0,0,0,0,0,0
@@ -94,9 +98,28 @@ local function distance(q,w,t,step,clean)
     if a.p[x] then p0=p0+a.p[x];t0=t0+a.t[x];n0=n0+1 end
     if a.p[y] then p1=p1+a.p[y];t1=t1+a.t[y];n1=n1+1 end
   end
-  if n0<8 or n1<8 then a.ready=false;return end
+  a.ready=false;a.sustained=nil
+  if n0<4 or n1<4 or n0+n1<10 then return end
   a.psi=(p0/n0+p1/n1)*.5;a.core=(t0/n0+t1/n1)*.5
-  a.ready=abs(p0/n0-p1/n1)<=max(.7,.035*a.psi) and abs(t0/n0-t1/n1)<=5
+  local drift=abs(p0/n0-p1/n1)
+  local heat=abs(t0/n0-t1/n1)
+  a.ready=n0>=8 and n1>=8 and drift<=max(.7,.035*a.psi) and heat<=5
+  -- A missed braking point can prevent paired laps for an entire stint.
+  -- An alternative requires *all* usable sections on the same side of
+  -- the live warning band, plus a plateau in both pressure and core heat.
+  if not w.target or t.seconds<(a.core<w.band.lo and 180 or 120)
+      or drift>max(.4,.02*a.psi) or heat>3.5 or a.core>w.band.hi then return end
+  local side=a.psi>w.target and 1 or -1
+  local margin=max(.5,.035*w.target)
+  local seconds,lo,hi=0,math.huge,0
+  for i=1,20 do
+    if a.p[i] then
+      if a.seconds[i]<=0 or (a.p[i]-w.target)*side<=margin or a.t[i]>w.band.hi then return end
+      seconds=seconds+a.seconds[i]
+      lo=min(lo,a.p[i]);hi=max(hi,a.p[i])
+    end
+  end
+  if seconds>=30 and hi-lo<=max(.8,.05*a.psi) then a.sustained=side end
 end
 -- Keep one previous pass per section. A deficit from one off or one
 -- braking zone must not prescribe a new starting pressure. Each vote
@@ -145,7 +168,7 @@ local function repeated(q,w,l,speed,dt,clean,side,band)
   return side~=0 and q.confirmed==side
 end
 -- Advice for the current instant can disappear at a cut, crest or impact.
--- A previously confirmed setup is still useful for an already planned stop.
+-- Keep a confirmed proposal through brief periods of unusable telemetry.
 -- Revoke on recovery, contrary evidence, stale distance or an invalid tyre.
 local function remember(t,q,w,l,dt,grid)
   local a=q.plan
@@ -162,7 +185,7 @@ local function remember(t,q,w,l,dt,grid)
     a.recovery=diff<a.margin and (a.recovery or 0)+dt or 0
     if a.recovery>=12 then q.plan=nil;a=nil end
   end
-  if q.clean and q.delta and q.confirmed and q.ready and q.proof and
+  if q.clean and q.delta and (q.confirmed or q.sustained) and q.ready and q.proof and
       (q.byLap or q.stable) and (w.target-w.psi)*q.delta>0 then
     local sign=q.delta>0 and 1 or -1
     local margin=max(.1,abs(q.predicted-q.measured)/abs(q.delta)*grid.step*.35)
@@ -170,11 +193,13 @@ local function remember(t,q,w,l,dt,grid)
       a=a or {};q.plan=a
       a.at=progress;a.time=t.seconds;a.base=w.static;a.target=w.target;a.sign=sign;a.margin=margin;a.recovery=0
       a.delta=q.delta;a.measured=q.measured;a.error=q.error;a.predicted=q.predicted;a.learned=q.learned
+      a.sustained=q.sustained
     end
   end
 end
 local function qualify(t,q,w,i,hotCount,g,l,speed,dt)
-  local lap=q.bins and q.bins.ready and t.seconds>=90
+  local window=q.bins and q.bins.sustained
+  local lap=q.bins and (q.bins.ready or window~=nil) and t.seconds>=90
   local temp=lap and q.bins.core or q.core
   local pressure=lap and q.bins.psi or q.psi
   local valid=w.supported and (lap or q.stable) and t.seconds>=60 and t.metres>=1000 and w.band and w.core and w.psi and not w.blown
@@ -208,17 +233,22 @@ local function qualify(t,q,w,i,hotCount,g,l,speed,dt)
   else q.clear=nil end
   if q.side~=side then q.side=side;q.since=t.seconds end
   local confirmed=repeated(q,w,l,speed,dt,q.clean and t.seconds>=60 and t.metres>=1000,side,band)
+  -- A new sample still has to agree. A rolling window cannot override
+  -- contrary paired observations or keep refreshing a stale proposal.
+  q.sustained=window and q.clean and side==window and q.proof and
+    (window==1 and (q.proof.low or 0)==0 or window==-1 and (q.proof.high or 0)==0)
+    and (w.psi-w.target)*window>band and window or nil
   local last=q.delta
   q.delta=nil;q.predicted=nil;q.raw=nil
   local mask=2^(i-1)
   if q.ready then t.ready=t.ready+1 end
   if isolated then t.cold=t.cold+mask end
   if hot then t.hot=t.hot+mask end
-  if side~=0 and t.seconds-(q.since or t.seconds)>=8 then
+  if side~=0 and (q.sustained or t.seconds-(q.since or t.seconds)>=8) then
     if side==1 then t.high=t.high+mask else t.low=t.low+mask end
     -- The hot deficit, predicted cold change and permitted setting are
     -- separate values. Cold tyres need comparable load, not a fixed click.
-    if confirmed and q.ready and not hot and (not cold or lap or hotCount>=2) then
+    if (confirmed or q.sustained) and q.ready and not hot and (not cold or lap or hotCount>=2) then
       local delta,raw,predicted=Pressure.estimate(t.grids[i],w.static,pressure,w.target,slope,last)
       q.raw=raw;q.learned=U.num(slope,.55,1.8)~=nil
       if delta and delta*side<0 and abs(predicted-w.target)+.1<abs(pressure-w.target) then
@@ -234,7 +264,8 @@ function S.update(o,s)
   local v=o.vehicle
   local t=o.stint
   if not o.started or o.finished or not v.driver or v.pitBox or v.pitLane then o.stint=nil;return end
-  if changed(t,v,o,s) then t=new(v,o,s);o.stint=t end
+  if changed(t,v,o,s) then t=new(v,o,s);o.stint=t
+  elseif v.retryRules and o.t>=v.retryRules then t.grids=Pressure.limits(o) end
   local dt=U.clamp(o.t-t.last,0,.4)
   t.last=o.t
   local speed=v.speed or 0
@@ -273,7 +304,7 @@ function S.update(o,s)
       local clean=not v.outside and t.seconds>(t.settle or 0) and t.seconds>(q.settle or 0) and slip<.2
       q.clean=clean
       if clean or w.blown or not w.supported then sample(q,w,dt) end
-      distance(q,w,t,step,clean)
+      distance(q,w,t,step,clean,dt)
       if w.supported and q.stable and w.band and q.core and q.core>=w.band.lo then hotCount=hotCount+1 end
     end
   end

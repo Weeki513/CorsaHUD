@@ -240,7 +240,7 @@ function S.pressures(o,a,p)
     local bent=(w.susp or 0)>.001
     local verified=same and Pressure.service(q,w)
     if verified then p.psi[i]=verified.delta
-    elseif same and g and w.static and w.target and (not q or not q.ready or bent) then
+    elseif same and not a.psi and g and w.static and w.target and (not q or not q.ready or bent) then
       local cold=Pressure.personal(g,i,Pressure.limits(o)[i],w.static,w.target)
       if cold then p.psi[i]=cold-w.static end
     elseif alt and w.static then
@@ -250,30 +250,40 @@ function S.pressures(o,a,p)
     end
   end
 end
--- A sustained pressure error can piggyback on work the driver is already
--- considering. It must never be the sole reason to summon them to the pits.
-function S.serviceSet(o,a,p)
-  if a.replace then return S.compound(o,a,p.lap,p.mode) or 0 end
-  if p.mode==2 or p.mode==4 or not a.current then return 0 end
-  local visit=a.needsFuel or a.repair or p.body>1 or p.engine or p.susp or a.reason or o.laps.plan
-  if not visit then return 0 end
-  if p.mode==3 then return a.current end
-  if not a.psi or not o.stint then return 0 end
-  local hot=false
+-- Live PSI colours can precede a reliable cold correction. A service
+-- proposal needs both a confirmed direction and a legal, usable set.
+function S.pressure(o,a)
+  local t=o.stint
+  if not a.current or not a.tyres[a.current] or not t or ((t.correct or 0)==0 and (t.planned or 0)==0) then return false end
+  local last=o.timed and o.forecast and o.forecast.endLap or o.laps.total
+  if o.profile.type==3 and last and o.laps.lap and o.laps.lap>=last then return false end
+  if not Pressure.available(o) then return false end
+  local grids=Pressure.limits(o)
+  local found,changes=false,0
   for i=1,4 do
-    local w,q=o.vehicle.wheels[i],o.stint[i]
-    if w.static and Pressure.service(q,w) then hot=true;break end
+    local w=o.vehicle.wheels[i]
+    local q=Pressure.service(t[i],w)
+    if q and q.delta and q.delta~=0 and Pressure.check(grids[i],w.static,q.delta) then
+      found=true
+      -- Until approval, update a single offer as additional tyres settle.
+      -- Afterwards signal a new corner or a reversal once, never a change
+      -- already covered by the submitted order.
+      local saved=a.saved
+      if saved and (saved.tyre~=a.current or saved.psi[i]~=q.delta) then
+        changes=changes+2^(i-1+(q.delta<0 and 4 or 0))
+      end
+    end
   end
-  if not hot then return 0 end
-  if o.profile.type==1 then return a.current end
-  local f=o.forecast
-  local left=f and f.endLap and p.lap and f.endLap-p.lap
-  if not left or left<2 or not f.cost or not f.cost.tyre then return 0 end
-  -- For a race use measured pace loss and the known service prices.
-  -- Without evidence the new set remains an explicit alternative.
-  local covered=(f.cost.fuel or 0)*(p.fuel or 0)
-  local extra=max(0,f.cost.tyre-covered)
-  if extra==0 or ((f.trendN or 0)>=2 and (f.trend or 0)>0 and f.trend*left>=extra) then return a.current end
+  return found,changes
+end
+function S.serviceSet(o,a,p)
+  if p.mode==4 then return 0 end
+  -- A verified click is specific to this compound. Only a mandatory
+  -- weather change takes precedence. A minimum-work stop can omit PSI.
+  if a.psi and a.current and not (a.weather and a.weather~=a.current)
+      and (p.mode~=2 or a.replace or a.pressureOnly) then return a.current end
+  if a.replace then return S.compound(o,a,p.lap,p.mode) or 0 end
+  if p.mode==3 and (a.reason or a.repair or a.needsFuel or o.laps.plan) then return a.current or 0 end
   return 0
 end
 function S.fuel(o,p)

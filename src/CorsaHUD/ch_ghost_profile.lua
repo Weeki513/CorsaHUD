@@ -62,6 +62,60 @@ function G.lods()
     if G.file(low) and low:lower()~=high:lower() then return high,low end
   end
 end
+-- This is a sporting class, not the instrument layout. Classify once in
+-- the catalogue worker. A generic 'race' tag is not evidence of a match.
+local classes={
+  {'LMP1','lmp1','lmp 1'}, {'LMP2','lmp2','lmp 2'}, {'LMP3','lmp3','lmp 3'},
+  {'Hypercar','lmh','lmdh','le mans hypercar'}, {'Group C','proto c','prototype c','group c'},
+  {'GT1','gt1'}, {'GT2','gt2'}, {'GTE','gte','gte pro','gte am'}, {'GT3','gt3','gt 3','fia gt3','lmgt3'},
+  {'GT4','gt4','gt 4'}, {'DTM','dtm'}, {'TCR','wtcr','tcr'}, {'BTCC','btcc'},
+  {'F2','f2','formula 2','formula two'}, {'F3','f3','formula 3','formula three'},
+  {'F4','f4','formula 4'}, {'IndyCar','indycar'}, {'Formula E','formula e'}
+}
+function G.category(id,meta)
+  local tags={}
+  local function add(value)
+    if type(value)~='string' then return end
+    local key=value:lower():match('^%s*#?%s*(.-)%s*$')
+    tags[key]=true
+  end
+  if type(meta)=='table' then
+    add(meta.class)
+    if type(meta.tags)=='table' then for _,tag in ipairs(meta.tags) do add(tag) end end
+  end
+  local name=' '..(id or ''):lower():gsub('[^a-z0-9]+',' ')..' '
+  local function token(s) return name:find(' '..s..' ',1,true) end
+  if tags.drift or token('drift') then return 'Drift' end
+  if tags.kart or tags.karting or token('kart') or token('gokart') then return 'Kart' end
+  if tags.rally or token('rally') then return 'Rally' end
+  if tags.street or tags.road or token('gt3 rs') and not tags.race then return 'Road' end
+  if tags['porsche cup'] or tags['gt cup'] or tags['gt3 cup'] or token('gt3 cup')
+      or token('super trofeo') or token('challenge') or token('huracan st') then return 'GT Cup' end
+  if token('cup') or tags.cup then return 'Cup' end
+  -- Composite lobby tags (e.g. GTE-GT3) span multiple race classes.
+  -- Use exact tags first. Street models and one-make variants were
+  -- handled above, so "GT3" in their names cannot opt them in.
+  for _,group in ipairs(classes) do
+    for i=2,#group do if tags[group[i]] then return group[1] end end
+  end
+  if tags.f1 or tags['formula 1'] or tags['formula one'] or tags.formula1 then return 'F1' end
+  if token('f1 gtr') then return 'GT1' end
+  for _,group in ipairs(classes) do
+    for i=2,#group do if token(group[i]) then return group[1] end end
+  end
+  if (token('f1') and not tags.gt) or token('formula 1') or token('formula1')
+      or tags.singleseater and tags.gp and not token('exos') then return 'F1' end
+  if tags.singleseater or tags.formula then return 'Formula' end
+  if tags['hypercars r'] then return 'Hypercars R' end
+  if tags['vintage can am'] then return 'Can-Am' end
+  if tags['90s touring'] then return '90s Touring' end
+  if tags['vintage touring'] then return 'Vintage Touring' end
+  if tags.touring then return 'Touring' end
+  if tags['vintage gt'] then return 'Vintage GT' end
+  -- Unknown cars remain usable as explicit references, never as a
+  -- catch-all group for automatic comparisons.
+  return nil
+end
 function G.title(name,id)
   local s=type(name)=='string' and U.clean(name):gsub('#','') or ''
   if s=='' then s=(id or ''):gsub('^ks_',''):gsub('_',' '):gsub('%f[%w]%w',string.upper) end

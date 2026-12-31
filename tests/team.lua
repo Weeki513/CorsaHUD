@@ -16,6 +16,25 @@ assert(Pressure.estimate(grid,16,23.49,26,nil,2)==2)
 assert(not Pressure.estimate(nil,16,23,26) and not Pressure.estimate(grid,16,28,26))
 assert(Pressure.estimate(grid,16,23,26,1.5)==2)
 assert(O.supported(1) and O.supported(3) and not O.supported(2))
+do
+  local ini=ac.INIConfig.carData
+  local a={vehicle={compoundIndex=0},t=0}
+  function ac.getSetupSpinners() return {} end
+  function ac.INIConfig.carData(_,file)
+    assert(file=='setup.ini')
+    return {get=function(_,k,v,d)
+      if k~='PRESSURE_RR' then return d end
+      return ({MIN=12,MAX=24,STEP=2})[v] or d
+    end}
+  end
+  local grids=Pressure.limits(a)
+  assert(not grids[1] and grids[4].step==2 and Pressure.check(grids[4],20,-2))
+  assert(not Pressure.check(grids[4],20,-1) and not Pressure.check(grids[4],12,-2))
+  function ac.getSetupSpinners() return spin end
+  a.t=6
+  assert(Pressure.limits(a)==grids and grids[4].step==1 and grids[1])
+  ac.INIConfig.carData=ini
+end
 function ac.getSetupSpinners() return spin end
 function ac.isSetupAvailableToEdit() return true end
 function ac.setSetupSpinnerValue(k,v) if F.denySetup==k then return false end;spin[k].value=v;return true end
@@ -48,13 +67,11 @@ end
 time(60);assert(o.stint.correct==0)
 time(33);assert(o.stint.correct==0)
 time(27);assert(o.stint.cold==1 and o.stint.correct==1 and o.stint[1].delta==2)
-E.open(o)
-assert(o.engineer.plan.tyre==0 and o.engineer.plan.psi[1]==0)
-o.engineer.cursor=4
-for i=1,o.engineer.current do E.move(o,1,0) end
-assert(o.engineer.plan.psi[1]==2 and o.engineer.plan.psi[2]==0)
--- A repair creates a stop opportunity. One cold wheel never calls a pit
--- stop on its own, but should be included on a real visit.
+E.update(o,s,true)
+local a=o.engineer
+assert(a.screen=='offer' and a.reason=='Давление шин' and not a.saved)
+assert(a.plan.tyre==a.current and a.plan.psi[1]==2 and a.plan.psi[2]==0 and a.plan.fuel==0)
+-- A simultaneous repair must not displace a confirmed pressure change.
 o.vehicle.damage[1]=37;o.damage={bm=1,sm=0}
 E.reset(o);E.open(o)
 local offer=o.engineer

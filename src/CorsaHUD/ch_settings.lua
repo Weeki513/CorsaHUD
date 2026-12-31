@@ -33,7 +33,7 @@ local function parse(str)
         if n then v[key]=key=='reserve' and n or math.floor(n+0.5) end
       end
     elseif line:sub(1,6)=='ghost'..'\t' then
-      local car,track,layout,source,id=line:match('^ghost\t([^\t]+)\t([^\t]+)\t([^\t]*)\t([1-5])\t([^\t]*)$')
+      local car,track,layout,source,id=line:match('^ghost\t([^\t]+)\t([^\t]+)\t([^\t]*)\t([1-6])\t([^\t]*)$')
       if car and #car<=240 and #track<=240 and #layout<=240 and (id=='' or Profile.car(id)) then
         v.ghostChoices[Profile.key(car,track,layout)]={source=tonumber(source),id=id~='' and id or nil}
       end

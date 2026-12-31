@@ -163,10 +163,10 @@ do
     return true
   end
   opts.draw(o,{},{})
-  assert(seen==5 and found==1 and d.source==5 and d.id=='demo6')
+  assert(seen==6 and found==1 and d.source==5 and d.id=='demo6')
   assert(S.save(o.settings) and S.load().ghostChoices[d.key].id=='demo6')
   o.singlePractice=false
-  opts.draw(o,{},{});assert(seen==5)
+  opts.draw(o,{},{});assert(seen==6)
   ac.startBackgroundWorker=old
 end
 -- A distance cue is valid for one approach, expires before the brake zone

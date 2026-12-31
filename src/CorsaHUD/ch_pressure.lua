@@ -13,15 +13,38 @@ function M.grid(r)
 end
 function M.limits(o)
   local v=o.vehicle
-  if v.pressureRules and v.rulesCompound==v.compoundIndex then return v.pressureRules end
-  local rules={}
+  local rules=v.rulesCompound==v.compoundIndex and v.pressureRules
+  local now=o.t or 0
+  if rules and (not v.retryRules or now<v.retryRules) then return rules end
+  -- Some cars expose their spinners only after the first physics frames.
+  -- Complete the same table so a stint already in progress sees the limits.
+  rules=rules or {}
+  local exposed={}
   local ok,list=pcall(ac.getSetupSpinners)
   if ok and list then
     for _,r in pairs(list) do
       local i=idx[r.name]
-      if i then rules[i]=M.grid(r) end
+      if i then exposed[i]=true;rules[i]=M.grid(r) end
     end
   end
+  -- Car data may specify the grid even when the garage list is not
+  -- exposed in this session. Never guess a grid for a scaled spinner.
+  if (not rules[1] or not rules[2] or not rules[3] or not rules[4]) and (not v.pressureRules or v.rulesCompound~=v.compoundIndex) then
+    local has,ini=pcall(function() return ac.INIConfig.carData(0,'setup.ini') end)
+    if has and ini then
+      for key,i in pairs(idx) do
+        if not rules[i] and not exposed[i] then
+          local valid,range=pcall(function()
+            return M.grid{min=ini:get(key,'MIN',-1),max=ini:get(key,'MAX',-1),
+              step=ini:get(key,'STEP',-1),displayMultiplier=ini:get(key,'DISPLAY_MULT',1)}
+          end)
+          if valid then rules[i]=range end
+        end
+      end
+    end
+  end
+  v.retryRules=nil
+  for i=1,4 do if not rules[i] then v.retryRules=now+5;break end end
   v.rulesCompound=v.compoundIndex
   v.pressureRules=rules
   return rules
@@ -68,5 +91,24 @@ function M.service(q,w)
   if q.delta then return q end
   local a=q.plan
   if a and w.psi and w.core and w.band and w.static==a.base and w.target==a.target then return a end
+end
+-- A tyre order writes all four cold values, even for a one-corner edit.
+-- Keep the manual and automatic paths on the same legal grid.
+function M.check(grid,base,delta)
+  if not M.onGrid(grid,base) then return false,'Нет данных о шаге или стартовом PSI' end
+  if abs(delta)>5 then return false,'Предел коррекции ±5 PSI' end
+  if not M.onGrid(grid,base+delta) or base+delta<1 or base+delta>100 then
+    return false,string.format('Диапазон %g–%g PSI  ·  шаг %g',grid.min,grid.max,grid.step)
+  end
+  return true
+end
+function M.available(o)
+  local grid=M.limits(o)
+  for i=1,4 do
+    local base=o.vehicle.wheels[i].static
+    if not U.num(base,1,100) or abs(base-round(base))>.001 then return false,'Нет стартового PSI для комплекта' end
+    if grid[i] and not M.onGrid(grid[i],base) then return false,'Стартовое PSI вне сетки автомобиля' end
+  end
+  return true
 end
 return M

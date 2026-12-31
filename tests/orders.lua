@@ -111,4 +111,67 @@ for wings=0,8 do
     assert(P.next(target,changed,state)=='UUUUUU')
   end
 end
+-- A saved keep-tyres order can be changed directly on a pressure row.
+-- No keystroke until confirmation. Leave fuel, repairs, wings and the
+-- three unedited corners exactly as approved.
+do
+  local E=require('ch_engineer')
+  s.raceSessionType=3
+  local v={driver=true,speed=130,fuel=12,tank=90,compoundIndex=1,compound='M',
+    wheels={},pressureRules={},rulesCompound=1,damage={36,0,0,0}}
+  for i,value in ipairs({18,20,17,20}) do
+    v.wheels[i]={static=value}
+    v.pressureRules[i]={min=15,max=35,step=1}
+  end
+  local a={tyres={{id=1,code='M',text='Medium'}},current=1,index=1,cursor=1,nextInput=0}
+  o={t=0,started=true,profile={type=3},vehicle=v,settings={engineer=true,enabled=true,warn=false,pitKeys=true},
+    engineer=a,laps={lap=4,n=3,p=.3,total=7},tyreSet=1,damage={bm=1}}
+  raw={6,'NONE',18,20,17,20,'YES','NO','NO',cursor=0,preset=1,x=1,y=1,wings=2,aero='+0(5)/+0(6)'}
+  shots,keys,drift,wrong=0,0,false,false
+  E.open(o)
+  assert(a.plan.tyre==0 and a.plan.body==5)
+  a.plan.fuel=6;a.plan.fuelEdit=true
+  E.confirm(o);drain('matched')
+  local old=a.saved
+  E.open(o);a.cursor=8
+  keys=0
+  E.move(o,-1,0)
+  assert(E.value(a,8):find('19 PSI') and a.plan.psi[4]==-1 and a.plan.tyre==1)
+  assert(require('ch_messages').stop(a).tyres:find('20 → 19 PSI'))
+  assert(old.tyre==0 and old.psi[4]==0 and keys==0 and not o.order.active)
+  raw.cursor=0
+  E.confirm(o);drain('matched')
+  assert(P.signature(raw)=='6/M/18/20/17/19/YES/NO/NO@+0(5)/+0(6)')
+  assert(old.tyre==0 and P.summary(o.order.target)=='6/M/18/20/17/19/YES/NO/NO')
+  -- An additional confirmed correction must preserve the approved
+  -- repair, minimum fuel and the manual RR setting. No automatic submit.
+  local before=keys
+  local rr=v.wheels[4];rr.psi=27;rr.core=85;rr.target=26;rr.band={lo=75,hi=100}
+  o.stint={correct=8,planned=8,revision=1,{},{},{},{delta=-1,measured=27,error=1}}
+  E.update(o,s,true)
+  assert(a.screen~='offer' and a.saved.psi[4]==-1 and keys==before)
+  local lf=v.wheels[1];lf.psi=24;lf.core=85;lf.target=26;lf.band={lo=75,hi=100}
+  o.stint={correct=9,planned=9,revision=1,{delta=2,measured=24,error=-2},{},{},o.stint[4]}
+  E.update(o,s,true)
+  assert(a.screen=='offer' and a.plan.body==5 and a.plan.fuel==6 and a.plan.psi[1]==2 and a.plan.psi[4]==-1)
+  assert(not o.order.active and a.saved.psi[1]==0 and keys==before)
+  E.move(o,0,1)
+  local draft=a.plan
+  o.stint[1].delta=3;o.stint.revision=2
+  E.update(o,s,true)
+  assert(draft==a.plan and a.plan.psi[1]==2 and a.plan.psi[4]==-1 and a.plan.fuel==6)
+  v.wheels[4].static=21
+  assert(not P.target(o,a,a.saved))
+end
+-- A garage step of two may still advance by one in the native menu.
+for _,step in ipairs({1,2}) do
+  local state={}
+  local target={0,'M',18,20,17,18,'NO','NO','NO',sku={'NONE','M'},steps={[6]=2}}
+  local function snapshot(psi)
+    return {0,'M',18,20,17,psi,'NO','NO','NO',cursor=6,preset=1}
+  end
+  assert(P.next(target,snapshot(20),state)=='L')
+  if step==1 then assert(P.next(target,snapshot(19),state)=='L') end
+  assert(P.next(target,snapshot(18),state)=='')
+end
 return 'OK +9 to +17 with cursor shift, resume +22 M 19/20/18/19, 81s box, neutral, manual preserved, foreign row stopped'

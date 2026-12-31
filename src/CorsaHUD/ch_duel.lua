@@ -4,13 +4,20 @@ local U=require('ch_utils')
 local Profile=require('ch_ghost_profile')
 local Capture=require('ch_capture')
 local D={}
-D.labels={'По шинам и условиям','Личный рекорд трассы','Эта машина','Текущие настройки','Другая машина'}
+-- IDs 1…5 are persisted in settings. Keep them independent of menu order.
+D.labels={'По шинам и условиям','Все категории','Эта машина','Текущие настройки','Другая машина','Рекорд категории'}
+D.order={1,3,4,6,5,2}
+function D.label(d,i)
+  if i==6 and d.category then return D.labels[i]..' · '..d.category end
+  return D.labels[i]
+end
 D.help={
   'Своя машина на текущих шинах в близких условиях.',
   'Самый быстрый твой круг среди всех машин на этой конфигурации.',
   'Твой лучший круг на этой машине с любыми настройками и шинами.',
   'Только тот же сетап, состав, холодные давления и настройки в кокпите.',
-  'Выбери машину из своих записей на этой конфигурации трассы.'
+  'Выбери машину из своих записей на этой конфигурации трассы.',
+  'Твой лучший круг в категории текущей машины на этой конфигурации трассы.'
 }
 local function state(o)
   if o.duel then return o.duel end
@@ -61,7 +68,12 @@ local function index(d)
     if a.ms==b.ms then return a.car<b.car end
     return a.ms<b.ms
   end)
-  for _,b in ipairs(d.cars) do if b.car~=d.current then d.others[#d.others+1]=b end end
+  d.classBest=nil
+  for _,b in ipairs(d.cars) do
+    if b.car~=d.current then d.others[#d.others+1]=b end
+    if (b.car==d.current or d.category and b.category==d.category)
+        and (not d.classBest or b.ms==d.classBest.ms and b.car==d.current) then d.classBest=b end
+  end
 end
 local function query(o)
   local q=o.book and o.book.query
@@ -101,7 +113,7 @@ local function scan(o,d,force)
       end
     end
     d.fresh=data.fresh;d.old=data.old or d.old
-    d.errors=data.errors
+    d.errors=data.errors;d.category=data.category
     local ok=pcall(index,d)
     if not ok then d.indexError=true;return end
     if d.source==5 and not d.id and #d.others==1 then D.choose(o,5,d.others[1].car) end
@@ -164,7 +176,7 @@ local function alternate(d)
   if d.nextAuto~=nil then return d.nextAuto or nil end
   local line,recoverable
   for _,b in ipairs(d.others) do
-    if not (d.skipAuto and d.skipAuto[b.car]) then
+    if d.category and b.category==d.category and not (d.skipAuto and d.skipAuto[b.car]) then
       if b.geometry and b.hasModel then line=b;break end
       if b.geometry and not line then line=b end
       if b.timed and not recoverable then recoverable=b end
@@ -194,6 +206,7 @@ function D.sync(o,s)
   scan(o,d)
   local b
   if d.source==2 then b=d.cars[1]
+  elseif d.source==6 then b=d.classBest
   elseif d.source==3 then b=d.byCar[d.current]
   elseif d.source==4 then
     build(o,d,o.t)
@@ -236,7 +249,10 @@ function D.reason(d)
   if d.indexError then return 'Ошибка чтения истории','Ошибка архива' end
   if d.failed then return 'Запись изменилась. Обнови список.','Нет записи' end
   if d.request or not d.fresh then return 'Ищу подходящую запись…','Поиск записи' end
-  if d.auto and not d.selected then return 'Нет доступной траектории на этой конфигурации.','Нет траектории' end
+  if d.source==6 or d.auto and not d.selected then
+    if not d.category then return 'Категория неизвестна. Выбери соперника вручную.','Класс неизвестен' end
+    return 'В категории '..d.category..' пока нет подходящего круга на этой конфигурации.','Нет круга '..d.category
+  end
   if d.source==5 and not d.id then
     if #d.others==0 then return 'Здесь пока нет чистого круга другой машины.','Нет других авто' end
     return 'Выбери машину для сравнения','Выбери машину'

@@ -28,7 +28,17 @@ ac.getSetupSpinners=spinners
 ac.FolderID.ContentCars='garage'
 for _,s in ipairs({'test_a','test_b'}) do F.dirs['garage/'..s]=true end
 F.files['garage/test_a/test_a.kn5']='mesh';F.files['garage/test_a/test_a_LOD_C.kn5']='lod'
-F.files['garage/test_a/ui/ui_car.json']='{"name":"Test Alpha"}'
+F.files['garage/test_a/ui/ui_car.json']='{"name":"Test Alpha","tags":["#GTE-GT3","GT3"],}'
+F.files['garage/test_b/ui/ui_car.json']='{"class":"gt4"}'
+F.files['garage/test_gt/ui/ui_car.json']='{"class":"race","tags":["GT4"]}'
+assert(P.category('sample_gt3',{class='street'})=='Road')
+assert(P.category('sample_gt3_cup',{class='race'})=='GT Cup')
+assert(P.category('sample_gt2',{tags={'#GTE-GT3','gt2'}})=='GT2')
+assert(P.category('sample_f1_gtr',{tags={'gt'}})=='GT1')
+assert(P.category('sample_f1_2025',{})=='F1')
+assert(P.category('test',{tags={'singleseater','gp'}})=='F1')
+assert(P.category('test',{tags={'gt','lmp1'}})=='LMP1')
+assert(not P.category('test',{class='race',tags={'#GTE-GT3'}}))
 local q=query()
 local bad,other=lap(3,14500),lap(4,15000)
 bad.sensorOnly=true;other.changed=true
@@ -62,6 +72,11 @@ D.sync(o,s)
 assert(o.duel.source==1 and not l.duel and calls==0)
 local d=D.browse(o)
 assert(#d.cars==3 and #d.others==2 and d.errors==1 and d.others[1].title=='Test Alpha')
+assert(d.category=='GT4' and d.classBest.car=='test_gt' and d.others[1].category=='GT3')
+D.choose(o,6);D.sync(o,s)
+assert(d.loaded and d.loaded.ms==38000 and d.loaded.car=='test_gt' and D.label(d,6):find('GT4'))
+local savedClass=S.decode(S.encode(cfg))
+assert(savedClass.ghostChoices[d.key].source==6)
 local prev=calls
 for i=1,180 do D.browse(o) end
 assert(prev==calls)
@@ -190,6 +205,11 @@ G.release(o);assert(not o.guide)
 -- another car's lap into a PR. A new own recording displaces the stand-in.
 do
   local fresh=query('unseen')
+  F.files['garage/unseen/ui/ui_car.json']='{"tags":["gt3"],"description":"raw\nlines"}'
+  F.files['garage/marker_car/ui/ui_car.json']='{"class":"GT3"}'
+  local other=query('fast_open')
+  F.files['garage/fast_open/ui/ui_car.json']='{"class":"F1"}'
+  save(other,{lap(1,12000)})
   fresh.guide=true
   local prefer=query('marker_car')
   save(prefer,{lap(1,25000)})
@@ -202,6 +222,13 @@ do
   local zt=x.duel
   assert(zt.auto and z.duel==zt and zt.loaded.car=='test_a' and zt.loaded.low)
   assert(not z.personal and not x.settings.ghostChoices[zt.key])
+  D.choose(x,6);D.sync(x,s)
+  assert(zt.category=='GT3' and zt.loaded.car=='marker_car' and zt.loaded.ms==25000)
+  assert(not zt.auto and not z.personal)
+  D.choose(x,2);D.sync(x,s);assert(zt.loaded.car=='fast_open' and zt.loaded.ms==12000)
+  D.choose(x,3);D.sync(x,s);assert(zt.loaded.car=='test_a' and zt.auto)
+  D.choose(x,1);D.sync(x,s);G.update(x,s,c);D.sync(x,s)
+  assert(zt.auto and zt.loaded.car=='test_a')
   local pending=zt.loaded
   for n=1,120 do D.sync(x,s) end
   assert(zt.loaded==pending)
@@ -226,6 +253,15 @@ do
   G.update(x,s,c);D.sync(x,s)
   assert(not z.duel and not zt.auto and zt.source==1)
   G.release(x)
+  local lone=query('anonymous')
+  local m={profile={id=lone.car,type=1,preset={}},settings=S.decode('ghost\t1'),track=track,vehicle=v,
+    laps=L.new(s,track),book={query=lone},rec={},tyreSet=1,t=1,started=true,failed={}}
+  D.choose(m,6);D.sync(m,s)
+  assert(not m.duel.category and not m.duel.loaded and D.reason(m.duel):find('неизвестна'))
+  D.choose(m,3);D.sync(m,s);assert(not m.duel.loaded)
+  D.choose(m,5,'fast_open');D.sync(m,s);assert(m.duel.loaded.car=='fast_open')
+  save(lone,{lap(1,32000)});m.rec.guideRevision=1
+  D.choose(m,6);D.sync(m,s);assert(m.duel.loaded.car=='anonymous')
 end
 -- Compaction must keep a playable fastest time even after a lot of slow laps.
 local many={}

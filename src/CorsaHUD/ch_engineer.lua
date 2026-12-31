@@ -80,7 +80,8 @@ local function status(o,a)
   local wear=rem and life and life<rem
   local engine=q and q.engine==1
   local gearbox=q and q.gear==1
-  local psi=o.stint and (o.stint.correct>0 or (o.stint.planned or 0)>0)
+  local psi,changes=Strategy.pressure(o,a)
+  local pressureMask=a.saved and (changes or 0)*16384 or psi and 128 or 0
   local wet=a.weather and a.weather~=a.current
   local due=l.plan and l.plan==l.lap and l.plan>0
   -- Report major changes immediately via Notices, even if it is better to
@@ -90,20 +91,21 @@ local function status(o,a)
   local worthwhile=Strategy.repair(o,rem)
   local required=l.pitWindow=='OPEN' and f and not f.visitedWindow
   local other=called or puncture or worn or fuel or low or wear or wet or due or required
+  a.pressureOnly=psi and not (other or worthwhile and (susp or bodyDamage) or engine or gearbox)
+  other=other or psi
   local repair=worthwhile or other
   local mask=(called and 1 or 0)+(puncture and 2 or 0)+(repair and susp and 4 or 0)+(repair and bodyDamage and 8 or 0)
-    +(worn and 16 or 0)+((fuel or low) and 32 or 0)+(wear and 64 or 0)
+    +(worn and 16 or 0)+((fuel or low) and 32 or 0)+(wear and 64 or 0)+pressureMask
     +(wet and 256 or 0)+(due and 512 or 0)+(q and q.high and 1024 or 0)+(engine and 2048 or 0)+(gearbox and 4096 or 0)+(required and 8192 or 0)
   local why=puncture and 'Прокол' or engine and 'Повреждён двигатель' or gearbox and 'Коробка передач' or called and 'Вызов в боксы' or low and 'Мало топлива'
     or wet and 'Смена условий' or due and 'Плановый пит' or worthwhile and susp and 'Подвеска'
     or worthwhile and bodyDamage and (q.pullLow and 'Хуже разгон' or 'Кузов') or worn and 'Износ шин' or fuel and 'Топливо до финиша'
-    or wear and 'Ресурс шин' or required and 'Окно пит-стопа'
+    or wear and 'Ресурс шин' or required and 'Окно пит-стопа' or psi and 'Давление шин'
   a.reason=why;a.puncture=puncture;a.susp=susp;a.damage=damage;a.psi=psi
   a.repair=repair and (susp or bodyDamage) or false
   a.engine=engine;a.gearbox=gearbox
   a.optional=not other and not engine and not worthwhile or false
-  a.urgent=puncture or engine or called or low or (worthwhile and (susp or bodyDamage)) or wet or worn
-  -- Pressure is a setting for a future set, never a request to discard tyres.
+  a.urgent=puncture or engine or called or low or (worthwhile and (susp or bodyDamage)) or wet or worn or psi
   a.replace=puncture or worn or wear or wet
   a.needsFuel=low or fuel
   a.dead=(v.engine and v.engine<=0) or (v.gearbox and v.gearbox>=1)
@@ -113,7 +115,8 @@ local stopLap=Strategy.window
 local function refreshFuel(o,p)
   local add,unreachable,multi,space=Strategy.fuel(o,p)
   p.need=add;p.unreachable=unreachable;p.multi=multi;p.free=space
-  if not p.fuelEdit then p.fuel=add end
+  if p.tyresOnly and o.profile.type==1 and not o.engineer.needsFuel then p.need=0 end
+  if not p.fuelEdit then p.fuel=p.fuelFloor and max(p.fuelFloor,p.need or 0) or p.need end
   if o.profile.type==1 and o.forecast then
     p.practiceRate=o.forecast.practiceRate
     p.practiceTarget=o.forecast.practiceTarget
@@ -126,6 +129,8 @@ end
 local function proposal(o,a,mode)
   local v=o.vehicle
   local p={mode=mode,lap=stopLap(o,a,mode),psi={0,0,0,0},body=1,tyre=0,susp=a.susp and true or false,engine=a.engine and true or false}
+  p.cold={}
+  for i=1,4 do p.cold[i]=v.wheels[i].static end
   local d=v.damage
   local limit=require('ch_damage').thresholds(o)
   local hurdle=mode==2 and o.profile.type~=1 and limit*1.5 or limit
@@ -140,7 +145,7 @@ local function proposal(o,a,mode)
   if Order.supported(o.profile.type) and p.body>1 then p.body=5 end
   -- An amber corner alone must not call the driver in. In practice, fix
   -- even minor lasting suspension damage when already stopping for work.
-  if o.profile.type==1 and mode~=2 and (p.body>1 or p.engine or a.needsFuel or a.replace) then
+  if o.profile.type==1 and mode~=2 and (p.body>1 or p.engine or a.needsFuel or a.replace or a.psi) then
     for i=1,4 do
       if (v.wheels[i].susp or 0)>.001 then p.susp=true;break end
     end
@@ -148,6 +153,9 @@ local function proposal(o,a,mode)
   if mode==4 then
     p.lap=nil;p.susp=false;p.engine=false;p.body=1;p.fuel=0;p.fuelEdit=true
     return p
+  end
+  if a.pressureOnly and o.profile.type==1 and mode~=3 then
+    p.tyresOnly=true
   end
   if mode==2 and o.profile.type==1 and not a.needsFuel and (p.body>1 or p.susp or p.engine or a.replace) then
     p.fuel=0;p.fuelEdit=true
@@ -163,7 +171,7 @@ local function proposal(o,a,mode)
       local q=Pressure.service(o.stint[i],w)
       if q and q.delta and q.measured and q.error and w.target and w.static and abs(q.error)>miss then
         miss=abs(q.error)
-        p.pressureNote=string.format('%s  %.1f из %g PSI  ·  до цели %+.1f  ·  старт %g → %g',corners[i],q.measured,w.target,-q.error,w.static,w.static+q.delta)
+        p.pressureNote=string.format('%s  %.1f из %g PSI  ·  старт %g → %g',corners[i],q.measured,w.target,w.static,w.static+q.delta)
       end
     end
   end
@@ -176,10 +184,32 @@ local function copy(p)
   d.psi={unpack(p.psi)}
   return d
 end
+-- Revising the main plan must not silently trade existing approved
+-- work for a set of tyres, or erase a driver's manual clicks when a
+-- repair is added later. An alternative is deliberately a fresh draft.
+local function combine(o,a,p)
+  local accepted=a.saved
+  if not accepted or p.mode~=1 or not (a.psi or accepted.manualPSI) then return end
+  if accepted.lap and o.laps.lap and accepted.lap<o.laps.lap then return end
+  if a.psi then
+    if (accepted.fuel or 0)>0 then p.fuelFloor=accepted.fuel end
+    p.body=max(p.body,accepted.body)
+    p.engine=p.engine or accepted.engine;p.susp=p.susp or accepted.susp
+  end
+  if accepted.manualPSI and accepted.tyre>0 and (p.tyre==0 or p.tyre==accepted.tyre) then
+    p.tyre=accepted.tyre;p.manualPSI=accepted.manualPSI
+    for i=1,4 do
+      if wheelIn(p.manualPSI,i) then p.psi[i]=accepted.psi[i] end
+    end
+    p.pressureNote=nil
+  end
+  refreshFuel(o,p)
+end
 local function compose(o,a,mode)
   catalogue(o,a)
   a.mask=status(o,a)
   a.plan=proposal(o,a,mode)
+  combine(o,a,a.plan)
   a.stint=o.stint
   a.mode=mode
   a.edited=false
@@ -187,7 +217,7 @@ local function compose(o,a,mode)
 end
 local function show(o,a,screen)
   if screen=='offer' then Journal.note(o,a,'offer') end
-  a.empty=nil
+  a.empty=nil;a.editHint=nil
   a.revisionTitle=nil;a.screen=screen;a.cursor=1;a.ready=false;a.repeatAt=nil;a.folded=nil
   a.expires=o.t+(screen=='saved' and 6 or E.idle)
 end
@@ -298,7 +328,7 @@ function E.move(o,dx,dy)
   local a=values(o)
   if not a.screen then return end
   if a.screen=='saved' then E.open(o) end
-  a.revisionTitle=nil;a.screen='edit';a.expires=o.t+E.idle
+  a.revisionTitle=nil;a.screen='edit';a.expires=o.t+E.idle;a.editHint=nil
   local p=a.plan
   if dy~=0 then
     a.cursor=(a.cursor-1+dy)%#E.labels+1
@@ -306,7 +336,10 @@ function E.move(o,dx,dy)
   end
   local r=a.cursor
   if r==1 then E.alternative(o,dx);return end
-  if p.mode==4 then return end
+  if p.mode==4 then
+    -- Navigating away from "close" must not silently discard inputs.
+    compose(o,a,1);p=a.plan
+  end
   a.edited=true;a.summaryPlan=nil
   a.empty=nil
   local last=o.timed and o.forecast and o.forecast.endLap or o.laps.total
@@ -317,17 +350,30 @@ function E.move(o,dx,dy)
     p.fuel=clamp((p.fuel or 0)+dx,0,p.free or floor(o.vehicle.tank))
     p.fuelEdit=true
   elseif r==4 then
-    p.tyre=(p.tyre+dx)%(#a.tyres+1)
+    p.tyre=(p.tyre+dx)%(#a.tyres+1);p.autoSet=nil;p.manualPSI=nil
     p.pressureNote=nil
     for i=1,4 do p.psi[i]=0 end
     Strategy.pressures(o,a,p)
-  elseif r>=5 and r<=8 and p.tyre>0 then
+  elseif r>=5 and r<=8 then
     local i=r-4
+    if p.tyre==0 and (not a.current or not a.tyres[a.current]) then
+      a.editHint='Выбери доступный состав в строке «Шины»';return
+    end
+    local ok,hint=Pressure.available(o)
+    if not ok then a.editHint=hint;return end
     local grid=Pressure.limits(o)[i]
     local base=o.vehicle.wheels[i].static
     local n=p.psi[i]+dx*(grid and grid.step or 1)
-    if abs(n)<=5 and (not grid or base and Pressure.onGrid(grid,base+n)) then
-      p.psi[i]=n;p.pressureNote=nil
+    ok,hint=Pressure.check(grid,base,n)
+    if not ok then a.editHint=hint;return end
+    -- Changing pressure requires fresh tyres in AC. The first click is
+    -- already the requested correction, not a separate arming gesture.
+    if p.tyre==0 then p.tyre=a.current;p.autoSet=true end
+    p.psi[i]=n;p.pressureNote=nil
+    if not wheelIn(p.manualPSI or 0,i) then p.manualPSI=(p.manualPSI or 0)+2^(i-1) end
+    if p.autoSet and n==0 then
+      for j=1,4 do if p.psi[j]~=0 then return end end
+      p.tyre=0;p.autoSet=nil;p.manualPSI=nil
     end
   elseif r==9 then
     if Order.supported(o.profile.type) then p.body=p.body==1 and 5 or 1
@@ -351,13 +397,12 @@ function E.value(a,i)
   if i==3 then return p.fuel and (p.fuel>0 and '+'..p.fuel..' л' or 'Без дозаправки') or 'Нет прогноза' end
   if i==4 then return p.tyre>0 and a.tyres[p.tyre].text or 'Оставить' end
   if i<=8 then
-    if p.tyre==0 then
-      local q=a.stint and a.stint[i-4]
-      local delta=q and (q.delta or q.plan and q.plan.delta)
-      return delta and string.format('При смене %+d',delta) or '—'
-    end
-    local n=p.psi[i-4]
-    return n==0 and 'Без изменений' or string.format('%+d',n)
+    local k=i-4
+    local base=p.cold and p.cold[k]
+    if not base then return 'Нет данных' end
+    local n=p.psi[k]
+    if n==0 then return string.format('%g PSI',base) end
+    return string.format('%+d   ·   %g PSI',n,base+n)
   end
   if i==9 then return body[p.body] end
   if i==11 then return p.engine and 'Ремонт' or 'Не трогать' end
@@ -391,17 +436,20 @@ end
 function E.caution(o,a)
   local p=a.plan
   if a.mode==4 then return 'Закрыть без изменения принятого плана' end
-  if a.empty and a.screen=='edit' then return 'Выбери литры ← → или работы  ·  Заказ не менялся' end
+  if a.editHint then return a.editHint end
   if a.screen=='edit' and a.cursor>=5 and a.cursor<=8 then
     local i=a.cursor-4
     local w=o.vehicle.wheels[i]
-    local q=Pressure.service(o.stint and o.stint[i],w)
-    if q and q.delta and q.measured and w.target and w.static and (p.tyre==0 or p.tyre==a.current) then
-      local nextCold=w.static+(p.tyre==0 and q.delta or p.psi[i])
-      return string.format('%s  %.1f из %g PSI  ·  %s %g → %g',corners[i],q.measured,w.target,p.tyre==0 and 'при смене' or 'старт',w.static,nextCold)
+    local grid=Pressure.limits(o)[i]
+    if not grid or not w.static then return 'Нет данных о шаге или стартовом PSI' end
+    if p.tyre==0 then
+      local tyre=a.current and a.tyres[a.current]
+      if not tyre then return 'Выбери состав в строке «Шины»' end
+      return string.format('← →  Новый комплект %s  ·  шаг %g PSI',tyre.code,grid.step)
     end
-    if p.tyre==0 then return 'Для настройки выбери комплект в строке «Шины»' end
+    return string.format('%s  ·  холодное %g → %g PSI  ·  шаг %g',corners[i],w.static,w.static+p.psi[i],grid.step)
   end
+  if a.empty and a.screen=='edit' then return 'Выбери литры ← → или работы  ·  Заказ не менялся' end
   if a.dead then return o.power or 'Отказ силового агрегата' end
   if o.laps.pitWindow=='CLOSED' then return 'Окно пит-стопа закрыто' end
   if p.windowMiss then return 'Проверь обязательное окно остановки' end
@@ -614,7 +662,7 @@ function E.update(o,s,slow)
       if a.screen=='offer' and not a.revisionTitle then
         -- Corners can stabilise several seconds apart. Only update an
         -- untouched proposal, never an edit, a press in progress or an order.
-        if not a.pressed and not a.edited and a.pressureRevision~=(o.stint and o.stint.revision) then
+        if mask~=0 and not a.pressed and not a.edited and a.pressureRevision~=(o.stint and o.stint.revision) then
           compose(o,a,a.mode)
         end
         local lap=stopLap(o,a,a.mode)

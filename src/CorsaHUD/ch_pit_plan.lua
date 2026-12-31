@@ -1,5 +1,6 @@
 -- Pure, bounded state machine. The service order is the target state, never
 -- a set of memorized key presses. Each batch must be acknowledged visually.
+local Pressure=require('ch_pressure')
 local M={}
 local abs,min=math.abs,math.min
 local function normalize(v)
@@ -24,10 +25,18 @@ function M.target(o,a,p)
   t.replace=p.tyre>0;t.body=p.body;t.lap=p.lap
   if not t[7] or t[1]<0 or t[1]~=math.floor(t[1]) or t[1]>180 then return nil,'Проверь объём работ' end
   for i=1,4 do
+    if not t.replace and p.psi[i]~=0 then return nil,'Для изменения PSI нужна смена шин' end
     if t.replace then
       local w=v.wheels[i]
       local cold=w.static
       if not cold or abs(cold-math.floor(cold+.5))>.01 then return nil,'Неизвестно стартовое PSI' end
+      if p.cold and (not p.cold[i] or abs(p.cold[i]-cold)>.01) then return nil,'Стартовое PSI изменилось' end
+      if p.cold and p.psi[i]~=0 then
+        local g=Pressure.limits(o)[i]
+        local ok,why=Pressure.check(g,cold,p.psi[i])
+        if not ok then return nil,why end
+        if g.step>1 then t.steps=t.steps or {};t.steps[i+2]=g.step end
+      end
       local psi=math.floor(cold+.5)+p.psi[i]
       if psi<1 or psi>100 or psi~=math.floor(psi) then return nil,'Проверь PSI' end
       t[i+2]=psi
@@ -120,7 +129,7 @@ function M.next(t,raw,state)
     for j=1,9 do
       if j==state.edit then
         if raw[j]==before[j] then return nil,'AC не приняла значение' end
-        if type(raw[j])=='number' and raw[j]~=state.expected then return nil,'Изменение не совпало' end
+        if type(raw[j])=='number' and raw[j]~=state.expected and raw[j]~=state.single then return nil,'Изменение не совпало' end
         if j==2 and raw[j]~=state.expected then return nil,'Иной порядок составов' end
       elseif raw[j]~=before[j] and not (state.edit==2 and j>=3 and j<=6) then
         return nil,'Другая строка изменилась'
@@ -132,7 +141,7 @@ function M.next(t,raw,state)
   local seq=''
   -- raw.cursor is physical. Only the nine service rows can be edited.
   local cursor=j>=7 and j+(raw.wings or 0) or j
-  state.before=raw;state.cursor=cursor;state.edit=nil;state.expected=nil
+  state.before=raw;state.cursor=cursor;state.edit=nil;state.expected=nil;state.single=nil
   if raw.cursor~=cursor then
     seq=string.rep(cursor>raw.cursor and 'D' or 'U',abs(cursor-raw.cursor))
   else
@@ -145,9 +154,14 @@ function M.next(t,raw,state)
       if state.bodySeen[raw[j]] then return nil,'Вид ремонта недоступен' end
       state.bodySeen[raw[j]]=true
     end
+    -- On a coarse setup grid observe one native click at a time. A pit
+    -- preset might advance by 1 PSI or by the garage step. Verify either
+    -- exact result before sending any further key.
+    local step=t.steps and t.steps[j]
+    if step then count=1;state.single=raw[j]+(d>0 and 1 or -1) end
     seq=string.rep(d>0 and 'R' or 'L',count)
     if j==2 then state.expected=t.sku[pos(t.sku,raw[j])+(d>0 and 1 or -1)]
-    elseif j<=6 then state.expected=raw[j]+(d>0 and count or -count) end
+    elseif j<=6 then state.expected=raw[j]+(d>0 and 1 or -1)*min(abs(d),step or count) end
   end
   return seq
 end

@@ -111,7 +111,7 @@ local function evaluate(d,o,g)
       local q,w=t[corner],v.wheels[corner]
       add(d,'pressure',fmt('%s  ·  %.1f из %g PSI  ·  %+.1f до цели',names[corner],q.measured,w.target,-q.error),
         fmt('Холодное %g → %g  ·  прогноз %.1f PSI',w.static,w.static+q.delta,q.predicted),
-        'ПРИ СЛЕДУЮЩЕЙ СМЕНЕ  ·  Без отдельного пита',4)
+        'ДАВЛЕНИЕ  ·  Проверь план остановки',4)
     end
     if t.cold==15 and not corner then
       add(d,'coldset','ВСЕ ШИНЫ НИЖЕ ДИАПАЗОНА','Сверь состав и температуру трассы','ШИНЫ  ·  Холодное ядро после прогрева',3)

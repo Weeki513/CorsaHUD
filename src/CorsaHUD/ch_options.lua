@@ -150,7 +150,7 @@ local function combo(label,preview,items)
   ui.combo('##'..label,preview,items)
 end
 local function entry(b)
-  return U.time(b.ms)..'   '..U.short(b.title,37)..(b.code~='' and '  ·  '..b.code or '')
+  return U.time(b.ms)..'   '..(b.category and b.category..'  ·  ' or '')..U.short(b.title,37)..(b.code~='' and '  ·  '..b.code or '')
 end
 local function chooseCar(o,d)
   if #d.others==0 then
@@ -223,15 +223,17 @@ local function ghost(o)
   local d=Duel.browse(o)
   ui.separator()
   ui.text('С чем сравниваем')
-  combo('ghostSource',Duel.labels[d.source],function()
-    for i,label in ipairs(Duel.labels) do
-      if ui.selectable(label..'##source'..i,d.source==i) then Duel.choose(o,i) end
+  combo('ghostSource',Duel.label(d,d.source),function()
+    for _,i in ipairs(Duel.order) do
+      if ui.selectable(Duel.label(d,i)..'##source'..i,d.source==i) then Duel.choose(o,i) end
     end
   end)
   if d.source==5 then chooseCar(o,d) end
-  if d.source~=5 or #d.others>0 then ui.textWrapped(Duel.help[d.source]) end
+  if d.source==6 and not d.category and d.fresh and d.classBest then
+    ui.textWrapped('Категория неизвестна. Сравниваю только с этой машиной.')
+  elseif d.source~=5 or #d.others>0 then ui.textWrapped(Duel.help[d.source]) end
   if d.source==1 or d.source==3 then
-    toggle(cfg,'ghostAutoCar','Если нет своего — взять другую машину')
+    toggle(cfg,'ghostAutoCar','Если нет своего круга, искать в своей категории')
     if cfg.ghostAutoCar and d.auto and d.selected then
       ui.textWrapped('Своей траектории пока нет. Выбери соперника в списке, чтобы закрепить его.')
       chooseCar(o,d)

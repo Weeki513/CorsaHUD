@@ -97,17 +97,63 @@ do
   local a={current=1,tyres={{id=1,code='M'}},psi=true}
   o.profile={type=1}
   local p={lap=6,mode=1,body=1,psi={0,0,0,0}}
-  assert(Strategy.serviceSet(o,a,p)==0)
+  assert(Strategy.serviceSet(o,a,p)==1)
   a.needsFuel=true
   p.tyre=Strategy.serviceSet(o,a,p);Strategy.pressures(o,a,p)
   assert(p.tyre==1 and table.concat(p.psi,'/')=='0/0/0/-2')
-  o.profile.type=3;assert(Strategy.serviceSet(o,a,p)==0)
+  o.profile.type=3;assert(Strategy.serviceSet(o,a,p)==1)
+  assert(Strategy.pressure(o,a));o.laps.total=6;o.laps.lap=6
+  assert(not Strategy.pressure(o,a));o.laps.lap=5;assert(Strategy.pressure(o,a))
+  p.mode=2;assert(Strategy.serviceSet(o,a,p)==0)
+  p.mode=1
   o.profile.type=1
   v.contactBody=true;v.contact=true;drive(1);v.contact=false;v.contactBody=false
   assert(o.stint.settle-o.stint.seconds>34 and o.stint.planned==8)
   rr.psi=26;drive(49)
   assert(o.stint.planned==0 and not Pressure.service(o.stint[4],rr))
   v.pitLane=true;drive(1);assert(not o.stint)
+end
+do
+  -- Alternating missed sections prevent direct paired comparisons. An
+  -- unbroken one-way deficit on both halves can still justify a stop.
+  local E=require('ch_engineer')
+  local function series(test)
+    local v={driver=true,wheels={},speed=144,compound='Q',compoundIndex=1,damage={0,0,0,0},pressureRules={},rulesCompound=1}
+    for i=1,4 do
+      v.wheels[i]={supported=true,band={lo=78,hi=97},target=26,psi=26,core=85,static=18}
+      v.pressureRules[i]={min=15,max=45,step=1}
+    end
+    local w=v.wheels[4]
+    local o={t=0,vehicle=v,started=true,settings={engineer=true},track={length=4000},profile={type=3},
+      laps={total=6},engineer={current=1,index=1,nextInput=0,tyres={{id=1,code='Q',text='Q'}}}}
+    local count=0
+    for j=1,1025 do
+      o.t=j*.2;o.laps.n=math.floor(j/500);o.laps.p=(j%500)/500;o.laps.lap=o.laps.n+1
+      local side=(math.floor(j/100)+o.laps.n)%2==0
+      -- Each lap has different missing stretches. No invocations are
+      -- allowed during the first minute, after a spin, or on one peak.
+      v.outside=side and j%100<60 or not side and j%100>=60
+      w.psi=27.1
+      if test=='peak' and j%500>75 then w.psi=26 end
+      if test=='spin' then w.slipRatio=.32 end
+      if test=='warming' then w.core=35+o.t*.2;w.psi=20+o.t*.02 end
+      if test=='hot' then w.core=105 end
+      if test=='reverse' and j%500>250 then w.psi=24.7 end
+      if test=='limit' then w.static=15 end
+      Stint.update(o);E.update(o,{},true)
+      local a=o.engineer
+      if a.screen and not a.was then
+        count=count+1
+        assert(o.t>=120 and a.reason=='Давление шин' and a.plan.tyre==1 and a.plan.lap==o.laps.lap)
+        assert(a.plan.psi[4]==-1 and not a.saved and not o.order)
+        assert(o.stint[4].sustained and not o.stint[4].confirmed)
+      end
+      a.was=a.screen
+    end
+    return count
+  end
+  assert(series('steady')==1)
+  for _,scenario in ipairs({'peak','spin','warming','hot','reverse','limit'}) do assert(series(scenario)==0,scenario) end
 end
 do
   -- Independent pressure scales, grid steps, weather and in-place changes.

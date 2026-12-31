@@ -14,22 +14,29 @@ local function split(text)
   for s in (text..'\t'):gmatch('([^\t]*)\t') do cells[#cells+1]=s end
   return cells
 end
-local function title(c,id,s)
-  if c.models and not s and Profile.car(id) then
-    local file=c.models..'/'..id..'/ui/ui_car.json'
-    local ok,v=pcall(function()
-      local raw=io.load(file,'')
-      if raw and #raw<262144 then
-        -- Some car descriptions contain raw line breaks. Read the name
-        -- independently instead of depending on the rest of the JSON.
-        local name=raw:match('"name"%s*:%s*"([^"\\]+)"')
-        if name then return {name=name} end
-        return JSON.parse(raw)
+local function metadata(c,id,cache)
+  if cache[id] then return cache[id] end
+  local meta={}
+  if c.models and Profile.car(id) then
+    local ok,raw=pcall(io.load,c.models..'/'..id..'/ui/ui_car.json','')
+    if ok and type(raw)=='string' and #raw>0 and #raw<262144 then
+      -- Older mods can have unescaped lines in descriptions or a trailing
+      -- comma. Keep the parser off the render thread and the input bounded.
+      local clean=raw:gsub('^\239\187\191',''):gsub('[%c]',' '):gsub(',%s*([%]}])','%1')
+      local parsed,data=pcall(JSON.parse,clean)
+      if parsed and type(data)=='table' then meta=data
+      else
+        meta.name=raw:match('"name"%s*:%s*"([^"\\]+)"')
+        meta.class=raw:match('"class"%s*:%s*"([^"\\]+)"')
+        local tags=raw:match('"tags"%s*:%s*%[([^%]]-)%]') or ''
+        meta.tags={}
+        for tag in tags:gmatch('"([^"\\]+)"') do meta.tags[#meta.tags+1]=tag end
       end
-    end)
-    if ok and type(v)=='table' then s=v.name end
+    end
   end
-  return Profile.title(s,id)
+  local b={name=meta.name,category=Profile.category(id,meta)}
+  cache[id]=b
+  return b
 end
 local function allowed(c,id,track,layout,patch,length,start,identity)
   return Profile.car(id) and c.track==track and c.layout==layout and patch==c.patch
@@ -162,7 +169,7 @@ local function model(c,id,d)
     end
   end
 end
-local function compact(c,w)
+local function compact(c,w,cache)
   local result={cars={},setups={}}
   for id,l in pairs(w.cars) do
     -- Rank automatic stand-ins by whether a lightweight body exists.
@@ -172,7 +179,9 @@ local function compact(c,w)
       l.hasModel=ok and high~=nil and low~=nil
     end
     l.high=nil;l.low=nil
-    l.title=title(c,id,l.title)
+    local info=metadata(c,id,cache)
+    l.title=Profile.title(l.title or info.name,id)
+    l.category=info.category
     result.cars[#result.cars+1]=l
   end
   for k,l in pairs(w.setups) do
@@ -213,7 +222,9 @@ function M.index(c)
       if os.sleep then os.sleep(0) end
     end
   end
-  return {fresh=compact(c,fresh),old=not c.recent and compact(c,old) or nil,errors=errors}
+  local cache={}
+  return {category=metadata(c,c.car,cache).category,fresh=compact(c,fresh,cache),
+    old=not c.recent and compact(c,old,cache) or nil,errors=errors}
 end
 function M.load(c)
   local pick=c.pick
