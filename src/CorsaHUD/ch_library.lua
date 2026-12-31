@@ -1,6 +1,7 @@
 -- Long term records contain lap statistics and deduplicated setup strings
 -- only. Reading, ranking, compression and atomic replace run off the HUD thread.
 local M={}
+local Profile=require('ch_ghost_profile')
 local maxTotal,maxProfile=8*1024*1024,128*1024
 local fields={'psi','hot','target','core','wear','delta','gain','lo','hi'}
 local function id(c)
@@ -29,10 +30,10 @@ local function pack(b)
   end
   return t
 end
-local function read(c)
+local function read(c,contents)
   local key,file=id(c)
   local path=c.cache..'/'..file
-  local raw=io.load(path,'')
+  local raw=contents or io.load(path,'')
   if not raw or #raw==0 then return {schema=1,key=key,laps={},stops={}},path,file end
   if #raw>maxProfile then return nil end
   local ok,data=pcall(JSON.parse,raw)
@@ -46,6 +47,7 @@ local function read(c)
   data.setups=nil
   return data,path,file
 end
+M.read=read
 local function encode(data)
   local setups,idx,laps={},{},{}
   for i,b in ipairs(data.laps) do
@@ -53,13 +55,15 @@ local function encode(data)
     if not idx[s] then setups[#setups+1]=s;idx[s]=#setups end
     local a=pack(b);a.setup=idx[s];laps[i]=a
   end
-  return JSON.stringify({schema=1,key=data.key,setups=setups,laps=laps,stops=data.stops})
+  return JSON.stringify({schema=1,key=data.key,setups=setups,laps=laps,stops=data.stops,
+    title=data.title,high=data.high,low=data.low,line=data.line})
 end
 -- Preserve a personal best and the most repeatable three consecutive laps
 -- in each temperature/tyre/weather class, then distinct cold settings and
 -- recent observations. Never merge laps from different sessions.
 local function shrink(data)
-  local records,keep,seen,series={},{},{},{}
+  local records,keep,seen,series,builds={},{},{},{},{}
+  local quickest
   local list=data.laps
   local function same(a,b)
     if not a or a.sensorOnly or a.changed or a.key~=b.key or a.set~=b.set or a.tyre~=b.tyre
@@ -72,6 +76,9 @@ local function shrink(data)
     local k=table.concat({b.tyre,b.code,math.floor((b.temp or 0)/5),math.floor((b.wet or 0)*8),b.wearRate or -1,b.fuelRate or -1},'/')
     if not b.sensorOnly and not b.changed then
       if not records[k] or list[records[k]].ms>b.ms then records[k]=i end
+      if not quickest or list[quickest].ms>b.ms then quickest=i end
+      local key=Profile.setup(b.setup,b)
+      if key and (not builds[key] or list[builds[key]].ms>b.ms) then builds[key]=i end
       if same(list[i-1],b) and same(list[i-2],list[i-1]) then
         local x,y,z=b.ms,list[i-1].ms,list[i-2].ms
         local d=(x-y)^2+(x-z)^2+(y-z)^2
@@ -83,7 +90,10 @@ local function shrink(data)
   end
   for _,i in pairs(seen) do keep[i]=2 end
   for _,s in pairs(series) do for i=s.i-2,s.i do keep[i]=3 end end
+  for _,i in pairs(builds) do keep[i]=math.max(3,keep[i] or 0) end
   for _,i in pairs(records) do keep[i]=4 end
+  for i,b in ipairs(list) do if b.trail then keep[i]=5 end end
+  if quickest then keep[quickest]=6 end
   local ranked={}
   for i,b in ipairs(list) do ranked[i]={i=i,p=keep[i] or (b.sensorOnly and 0 or 1)} end
   table.sort(ranked,function(a,b) if a.p==b.p then return a.i>b.i end;return a.p>b.p end)
@@ -123,6 +133,9 @@ function M.store(c)
   end)
   local limit=math.min(maxProfile,maxTotal-used)
   if limit<4096 then return 'HISTORY LIMIT' end
+  if c.title then data.title=c.title end
+  if c.line and not data.line then data.line=c.line end
+  if c.high and c.low then data.high=c.high;data.low=c.low end
   local batch=JSON.parse(c.items)
   for _,b in ipairs(batch.laps or {}) do
     local tail=data.laps[#data.laps]
@@ -135,29 +148,48 @@ function M.store(c)
     s.key=c.run;data.stops[#data.stops+1]=s
     if #data.stops>32 then table.remove(data.stops,1) end
   end
-  -- Keep geometry only for the quickest eligible lap in a peer group.
-  -- Replay data yields space to driver history before any laps are removed.
-  local records={}
+  -- Keep the fastest playable line per actual setup while it fits. Under
+  -- pressure, shed secondary setup paths first, preserving the quickest
+  -- lines per peer group before resorting to timing-only history.
+  local records,builds={},{}
   for _,b in ipairs(data.laps) do
     if b.trace and b.trail and not b.sensorOnly and not b.changed then
       local k=table.concat({b.tyre,b.code,math.floor((b.temp or 0)/5),math.floor((b.wet or 0)*8),b.wearRate or -1,b.fuelRate or -1},'/')
-      local prior=records[k]
-      if not prior or prior.ms>b.ms then
-        if prior then prior.trail=nil;prior.braking=nil end
-        records[k]=b
-      else b.trail=nil;b.braking=nil end
-    else b.trail=nil;b.braking=nil end
+      if not records[k] or records[k].ms>b.ms then records[k]=b end
+      local cfg=Profile.setup(b.setup,b)
+      if cfg and (not builds[cfg] or builds[cfg].ms>b.ms) then builds[cfg]=b end
+    end
+  end
+  local rank,quickest,bytes={},nil,0
+  for _,b in pairs(builds) do rank[b]=1 end
+  for _,b in pairs(records) do
+    rank[b]=2
+    if not quickest or b.ms<quickest.ms then quickest=b end
+  end
+  if quickest then rank[quickest]=3 end
+  local function discard(b) b.trail=nil;b.braking=nil end
+  for _,b in ipairs(data.laps) do
+    if not rank[b] then discard(b)
+    else bytes=bytes+#b.trail end
   end
   local body=encode(data)
-  if #body>limit then
-    for _,b in ipairs(data.laps) do
-      if b.trail then
-        b.trail=nil;b.braking=nil;body=encode(data)
-        if #body<=limit then break end
+  -- Leave room for statistics but keep the fastest playable lap across
+  -- compactions. Otherwise a full profile loses every path at once.
+  local function trim(lastRank,reserve)
+    if #body<=limit then return end
+    for pass=1,lastRank do
+      for _,b in ipairs(data.laps) do
+        if b.trail and rank[b]==pass and bytes>reserve then
+          bytes=bytes-#b.trail
+          discard(b);body=encode(data)
+          if #body<=limit then return end
+        end
       end
     end
   end
+  trim(2,limit*.45)
   while #body>limit and #data.laps>4 do shrink(data);body=encode(data) end
+  trim(3,0)
   if #body>limit then return 'HISTORY LIMIT' end
   local tmp=path..'.new'
   if not io.save(tmp,body,true) or io.load(tmp,'')~=body or not io.move(tmp,path,true) then return 'HISTORY WRITE' end
@@ -178,6 +210,11 @@ function M.push(r,t)
       require('ch_utils').report('history write',r.libraryError)
     else
       r.librarySaved=(r.librarySaved or 0)+#laps
+      for _,lap in ipairs(laps) do
+        if not lap.sensorOnly and not lap.changed then
+          r.guideRevision=(r.guideRevision or 0)+1;break
+        end
+      end
       M.push(r,t)
     end
   end

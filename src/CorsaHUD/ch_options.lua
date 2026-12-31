@@ -137,37 +137,133 @@ local function modules(o,n)
   toggle(cfg,'radar','Радар при сближении')
   toggle(cfg,'board','Хронометраж или позиции')
   toggle(cfg,'raceTiming','Хронометраж над позициями в Race')
-  toggle(cfg,'ghost','Призрак лучшего круга')
-  if cfg.ghost then
-    local mode=selectOne('ghostMode',{'Рекорд','Тренировка','Погоня'},{1,2,3},cfg.ghostMode)
-    if mode~=cfg.ghostMode then cfg.ghostMode=mode;cfg.dirty=true end
-    scale(cfg,'ghostAlpha','Непрозрачность призрака',4,45,'%.0f%%')
-    if mode~=1 then
-      toggle(cfg,'ghostFallback','Ориентир на другом составе')
-      if cfg.ghostFallback then ui.textWrapped('Если своей траектории на текущих шинах ещё нет, подставим твой круг на другом составе. На дельту это не влияет.') end
-      local train=mode==2
-      local key=train and 'ghostReset' or 'ghostLimit'
-      ui.setNextItemWidth(195)
-      local gap,touched=ui.slider(train and 'Порог возврата' or 'Макс. отрыв',cfg[key]*.1,train and .3 or 0,train and 2 or 1.5,'%.1f с')
-      if touched then
-        local steps=U.round(gap*10)
-        cfg[key]=steps==1 and 2 or steps
-        cfg.dirty=true
-      end
-    end
-    ui.textWrapped(mode==2 and 'Темп записи. Если отстанешь сильнее порога, в начале нового сектора призрак вернётся ближе.'
-      or mode==3 and cfg.ghostLimit>0 and 'Предел от 0,2 с. Ноль снимает ограничение. Дельта считается отдельно.'
-      or 'Темп личного рекорда без ограничения отрыва.')
-    local g=o.guide
-    ui.textWrapped((not cfg.engineer or not cfg.history) and 'Включи инженера и личную историю'
-      or o.failed.guide and 'Призрак недоступен'
-      or g and g.status or 'Одиночная практика офлайн')
-  end
   toggle(cfg,'graph','График педалей и руль')
   toggle(cfg,'health','Шины, контакты и повреждения')
   ui.separator()
   ui.textWrapped('Отключение HUD возвращает штатные приборы. CSP и настройки игры не меняются.')
 end
+local Duel=require('ch_duel')
+local Profile=require('ch_ghost_profile')
+local function combo(label,preview,items)
+  local available=ui.availableSpaceX and ui.availableSpaceX() or 350
+  ui.setNextItemWidth(math.max(172,available-4))
+  ui.combo('##'..label,preview,items)
+end
+local function entry(b)
+  return U.time(b.ms)..'   '..U.short(b.title,37)..(b.code~='' and '  ·  '..b.code or '')
+end
+local function chooseCar(o,d)
+  if #d.others==0 then
+    if not d.scanning and not d.indexError then ui.textWrapped('Сохрани здесь чистый круг на другой машине. Она появится в списке.') end
+    return
+  end
+  local b=d.byCar[d.id]
+  combo('ghostCar',b and entry(b) or 'Выбери соперника',function()
+    local count=0
+    if #d.others>5 then
+      ui.setNextItemWidth(213)
+      d.search=ui.inputText('Поиск##findGhost',d.search or '')
+    else d.search='' end
+    local text=d.search:lower()
+    for _,candidate in ipairs(d.others) do
+      if text=='' or candidate.title:lower():find(text,1,true) or candidate.car:lower():find(text,1,true) then
+        count=count+1
+        if ui.selectable(entry(candidate)..'##pick'..candidate.car,candidate.car==d.id) then
+          Duel.choose(o,5,candidate.car)
+        end
+      end
+    end
+    if count==0 then ui.text('Совпадений нет') end
+  end)
+end
+local function target(o,d)
+  if d.source==1 then
+    ui.textWrapped(o.guide and o.guide.status or 'Подбираю запись для текущих шин.')
+    return
+  end
+  local b=d.selected
+  if not b or d.request or d.failed then
+    if d.source~=5 or #d.others>0 or d.indexError then
+      local text=Duel.reason(d)
+      ui.textWrapped(text)
+    end
+    return
+  end
+  if d.source~=5 then ui.textWrapped(entry(b)) end
+  local line={}
+  if b.temp then line[#line+1]='Асфальт '..U.round(b.temp)..' °C' end
+  if b.wet then line[#line+1]=b.wet>.12 and 'мокро' or 'сухо' end
+  if b.fuel then line[#line+1]=string.format('%.1f л на старте круга',b.fuel) end
+  if #line>0 then ui.textWrapped(table.concat(line,'   ·   ')) end
+  local this=d.byCar[d.current]
+  if this and this~=b and (this.car~=b.car or d.source==4 and this.ms~=b.ms) then
+    ui.textWrapped('Твой лучший на '..Profile.tag(this.title)..'   '..U.time(this.ms)..'   ·   '..Profile.timeGap(this.ms-b.ms))
+  end
+  local g=o.guide
+  if g and g.error then ui.textWrapped(g.status)
+  elseif d.loaded then
+    if not d.loaded.trail then ui.textWrapped(d.loaded.trace and 'Только дельта. Нет полной траектории.' or 'Сравнение на финише. Сохранилось только время.')
+    elseif g and g.marker then ui.textWrapped('Без модели кузова. Маркер показывает траекторию и торможение.')
+    elseif d.loaded.review then ui.textWrapped('Траектория восстановлена из журнала Studio.') end
+  end
+end
+local function ghost(o)
+  local cfg=o.settings
+  toggle(cfg,'ghost','Показывать призрака')
+  if not cfg.ghost then
+    ui.textWrapped('Одиночная практика офлайн. Запись чистых кругов продолжится, если включены история и телеметрия.')
+    return
+  end
+  if o.singlePractice==false or o.online or o.profile.type~=1 then ui.textWrapped('Сравнение доступно в одиночной практике офлайн.');return end
+  if not cfg.engineer or not cfg.history then ui.textWrapped('Во вкладке «Инженер» включи инженера и личную историю.');return end
+  if o.singlePractice and (not o.book or not o.book.query or not o.book.query.path) then
+    ui.textWrapped('Жду доступа к личной истории в практике.')
+  end
+  if o.failed.guide or o.failed.comparison then ui.textWrapped('Призрак недоступен. Подробности в журнале CSP.');return end
+  local d=Duel.browse(o)
+  ui.separator()
+  ui.text('С чем сравниваем')
+  combo('ghostSource',Duel.labels[d.source],function()
+    for i,label in ipairs(Duel.labels) do
+      if ui.selectable(label..'##source'..i,d.source==i) then Duel.choose(o,i) end
+    end
+  end)
+  if d.source==5 then chooseCar(o,d) end
+  if d.source~=5 or #d.others>0 then ui.textWrapped(Duel.help[d.source]) end
+  if d.scanning then ui.text('Читаю записи трассы…')
+  else
+    target(o,d)
+    if ui.button('Обновить список') then Duel.browse(o,true) end
+  end
+  if not cfg.telemetry then ui.textWrapped('Автозапись выключена. Новые круги не сохраняются.') end
+  ui.separator()
+  ui.text('Как едет призрак')
+  local mode=selectOne('ghostMode',{'Рекорд','Тренировка','Погоня'},{1,2,3},cfg.ghostMode)
+  if mode~=cfg.ghostMode then cfg.ghostMode=mode;cfg.dirty=true end
+  if mode~=1 then
+    local train=mode==2
+    local key=train and 'ghostReset' or 'ghostLimit'
+    ui.setNextItemWidth(170)
+    local gap,touched=ui.slider(train and 'Порог возврата' or 'Макс. отрыв',cfg[key]*.1,train and .3 or 0,train and 2 or 1.5,'%.1f с')
+    if touched then
+      local steps=U.round(gap*10)
+      cfg[key]=steps==1 and 2 or steps
+      cfg.dirty=true
+    end
+  end
+  ui.textWrapped(mode==2 and 'При большом отрыве вернётся ближе в начале следующего сектора.'
+    or mode==3 and 'Сдерживает отрыв. Ноль снимает ограничение.'
+    or 'Повторяет записанный круг в исходном темпе.')
+  if d.source==1 and mode~=1 then
+    toggle(cfg,'ghostFallback','Ориентир на другом составе')
+    if cfg.ghostFallback then ui.textWrapped('Если записи на текущих шинах нет, берём другую. Дельта остаётся своей.') end
+  elseif d.source~=1 then
+    ui.textWrapped('Под зеркалом реальная разница с эталоном. Возврат и предел отрыва на неё не влияют.')
+  end
+  scale(cfg,'ghostAlpha','Непрозрачность',4,45,'%.0f%%')
+  toggle(cfg,'showDelta','Дельта под зеркалом')
+end
+
 local trainerLabels={'Тихий','Экономный','Тренировка','Интенсивный'}
 local trainerHelp={
   'Только разбор в меню. Без подсказок и звука тренера.',
@@ -188,6 +284,8 @@ local function trainerOptions(o)
   ui.textWrapped(cfg.engineer and trainerHelp[cfg.trainerMode] or 'Инженер выключен. Подсказки тренера отключены.')
   ui.textWrapped(cfg.history and cfg.telemetry and 'Статистика собирается во всех режимах.'
     or 'Статистика только в этом заезде. Для сохранения включи личную историю и запись телеметрии.')
+  toggle(cfg,'cornerReminder','Напоминать перед поворотом')
+  if cfg.cornerReminder then ui.textWrapped('На следующем подходе тренер подсветит место на карте и без звука напомнит, что изменить.') end
   toggle(cfg,'trainingStatus','Статус тренера и призрака в практике')
   if cfg.trainingStatus then ui.textWrapped('Под таймингом видно, сколько чистых поворотов разобрано за круг. «Ориентир» означает другой состав шин.') end
   require('ch_trainer').summary(o)
@@ -278,6 +376,7 @@ function O.draw(o,n,meters)
     if ui.beginTabItem('Профиль') then device(o);ui.endTabItem() end
     if ui.beginTabItem('Вид') then style(o);ui.endTabItem() end
     if ui.beginTabItem('Приборы') then modules(o,n);ui.endTabItem() end
+    if ui.beginTabItem('Призрак') then ghost(o);ui.endTabItem() end
     if ui.beginTabItem('Инженер') then engineer(o);ui.endTabItem() end
     if ui.beginTabItem('Гараж') then G.draw(o);ui.endTabItem() end
     if ui.beginTabItem('Запись') then data(o,meters);ui.endTabItem() end

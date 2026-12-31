@@ -18,6 +18,7 @@ local Forecast=require('ch_strategy')
 local Coach=require('ch_coach')
 local Order=require('ch_order')
 local Guide=require('ch_ghost')
+local Duel=require('ch_duel')
 local Trainer=require('ch_trainer')
 local M={}
 local function protect(ctx,tag,func,...)
@@ -41,7 +42,7 @@ function M.finish(o)
   if o.damage then U.safe('damage end',Damage.finish,o) end
   o.damageFile=nil;o.damageError=nil;o.damageSegment=1
   Engineer.reset(o);Order.reset(o)
-  o.trainer=nil;o.coach=nil;o.book=nil;o.stint=nil;o.forecast=nil;o.garage=nil;o.setupDone=nil
+  o.duel=nil;o.trainer=nil;o.coach=nil;o.book=nil;o.stint=nil;o.forecast=nil;o.garage=nil;o.setupDone=nil
   Notices.release(o)
   Cache.clear(o)
   if o.rec then U.safe('close',R.close,o.rec) end
@@ -87,7 +88,7 @@ function M.split(o,keepPace)
   if o.guide then U.safe('guide hide',Guide.hide,o) end
   if o.laps then L.split(o.laps,keepPace) end
   if o.damage then U.safe('damage end',Damage.finish,o) end
-  if o.trainer then o.trainer.run=nil;o.trainer.tip=nil end
+  if o.trainer then o.trainer.run=nil;o.trainer.tip=nil;require('ch_cue').reset(o.trainer) end
   if keepPace then Order.cancel(o,'Пауза') else Order.reset(o);o.boxTyres=nil end
   if not keepPace then o.coach=nil;o.forecast=nil;o.stint=nil;o.damageSegment=(o.damageSegment or 1)+1;Notices.reset(o);Engineer.reset(o)
   elseif o.engineer then o.engineer.locked=true;o.engineer.pressed=nil;o.engineer.ready=false end
@@ -121,6 +122,7 @@ function M.update(o,s)
   local c=ac.getCar(0)
   if not c then leave(o);return end
   if o.dirty or o.session~=s.currentSessionIndex or o.profile.type~=s.raceSessionType then begin(o,c,s) end
+  o.singlePractice=s.carsCount==1 and s.raceSessionType==1 and not s.isReplayActive and not c.isAIControlled
   if not o.book and o.settings.history and o.settings.engineer then protect(o,'book',Book.read,o,s,c) end
   if not o.setupDone then protect(o,'garageAuto',Garage.prepare,o,s,c) end
   if not o.settings.enabled or not s.isLive or s.isPaused or s.isReplayActive or s.isInMainMenu
@@ -177,6 +179,9 @@ function M.update(o,s)
   if slow or o.laps.personal and o.laps.personal.tyre~=v.compoundIndex then
     local g=Book.current(o)
     o.laps.personal=g and g.fast
+  end
+  if o.settings.ghost or o.duel or o.laps.duel then
+    if not protect(o,'comparison',Duel.sync,o,s) then o.laps.duel=nil end
   end
   local timeOk=protect(o,'laps',L.update,o.laps,v,c,s,o.profile,o.settings,o.t,slow)
   if o.settings.ghost or o.guide then

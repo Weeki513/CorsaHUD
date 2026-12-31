@@ -1,14 +1,19 @@
 -- A non-physical, opt-in personal best for solo practice. Load only an
--- existing light LOD from this car. Never alter the player's materials,
+-- existing light LOD from a local car. Never alter the player's materials,
 -- weather, race.ini, game objects or the native Hotlap recording.
 local U=require('ch_utils')
 local Book=require('ch_book')
 local L=require('ch_laps')
 local Trail=require('ch_trail')
+local Duel=require('ch_duel')
+local Profile=require('ch_ghost_profile')
 local M={}
 local abs,min,max,sqrt,floor=math.abs,math.min,math.max,math.sqrt,math.floor
 local function visible(g,on)
-  if g and g.node and g.shown~=on then g.node:setVisible(on);g.shown=on end
+  if g and g.shown~=on then
+    if g.node and not g.marker then g.node:setVisible(on) end
+    g.shown=on
+  end
 end
 function M.hide(o) visible(o.guide,false) end
 function M.release(o)
@@ -21,14 +26,13 @@ function M.release(o)
     if not g.loading then pcall(function() g.node:dispose() end) end
   end
 end
+-- Cars without a separate lightweight KN5 still get a projected position
+-- and two brake lights. Never silently put a different body on a lap.
 local function fail(g,msg)
   visible(g,false)
-  g.error=true;g.badge='Призрак недост.';g.status='Призрак недоступен для этой модели'
-  U.report('guide','unavailable '..tostring(msg))
-end
-local function name(cfg,index)
-  local k=cfg:get('LOD_'..index,'FILE','')
-  if k and k:lower():match('^[%w_ %-.]+%.kn5$') and not k:find('..',1,true) then return k end
+  g.marker=true;g.ready=true;g.status='Лёгкой модели нет. Показываю положение на трассе.'
+  g.point=vec3()
+  U.report('guide','position only / '..tostring(msg))
 end
 -- Use only named rear-light meshes from our own LOD. Never tint an
 -- arbitrary lens, wheel, brake disc or the actual car.
@@ -70,16 +74,19 @@ local function paint(g,opacity,brake)
   g.alpha=a;g.brake=brake
   return true
 end
-local function loadModel(g,id)
-  if not id:match('^[%w_ %-.]+$') or id:find('..',1,true) then return fail(g,'car ID') end
-  local lod=ac.INIConfig.carData(0,'lods.ini')
-  local high=name(lod,0)
-  local low=name(lod,2) or name(lod,1) or name(lod,3)
-  if not high or not low or low:lower()==high:lower() then return fail(g,'no lighter LOD') end
+local function loadModel(g,id,recorded)
+  if not Profile.car(id) then return fail(g,'car ID') end
+  local high,low
+  if recorded then high=recorded.high;low=recorded.low
+  else
+    local ok,a,b=pcall(Profile.lods)
+    if ok then high=a;low=b end
+  end
+  if not Profile.file(high) or not Profile.file(low) or low:lower()==high:lower() then return fail(g,'no lighter LOD') end
   local folder='content/cars/'..id..'/'
   local parent=ac.findNodes('dynamicRoot:yes'):createNode('CorsaHUDPracticeGuide',false)
   if not parent then return fail(g,'no scene') end
-  g.node=parent;visible(g,false)
+  g.node=parent;g.shown=nil;visible(g,false)
   g.loading=true;g.status='Загружаю модель…'
   local function ready(err,model)
     if g.retired then parent:dispose();return end
@@ -245,6 +252,10 @@ local function place(g,l,v,ms,alpha)
   pos.x=x;pos.y=y;pos.z=z
   local d=sqrt(lx*lx+ly*ly+lz*lz)
   look.x=lx/d;look.y=ly/d;look.z=lz/d
+  if g.marker then
+    g.glow=alpha;g.brake=Trail.brake(g.events,ms)
+    return not g.rear
+  end
   g.node:setPosition(pos):setOrientation(look,up)
   return paint(g,alpha,Trail.brake(g.events,ms))
 end
@@ -252,9 +263,15 @@ function M.update(o,s,c)
   if not o.settings.ghost or not o.settings.enabled or o.online or s.isReplayActive or s.isReplayOnlyMode
       or s.carsCount~=1 or s.raceSessionType~=1 or o.finished or not o.vehicle.driver
       or not o.settings.history or not o.settings.engineer then return M.release(o) end
+  Duel.crossing(o)
+  local d=o.laps.duel
+  local selected=d and d.loaded
+  local vehicle=o.profile and o.profile.id
+  local id=d and d.selected and d.selected.car or vehicle
   local g=o.guide
+  if g and g.modelID and g.modelID~=id then M.release(o);g=nil end
   if not g then
-    g={pos=vec3(),look=vec3(),up=vec3(),down=vec3(0,-1,0),ray=vec3()}
+    g={modelID=id,pos=vec3(),look=vec3(),up=vec3(),down=vec3(0,-1,0),ray=vec3()}
     o.guide=g
     local cfg=ac.INIConfig.raceConfig()
     if cfg and cfg:get('GHOST_CAR','PLAYING',0)==1 then
@@ -263,21 +280,32 @@ function M.update(o,s,c)
   end
   if g.error then return end
   local book=o.book
-  if book and book.query and not book.query.guide and not book.loading and not g.requested then
+  if not d and book and book.query and not book.query.guide and not book.loading and not g.requested then
     g.requested=true;Book.read(o,s,c,true);book=o.book
   end
   local v,l=o.vehicle,o.laps
-  if book and book.loading then
+  if not d and book and book.loading then
     g.status='Ищу лучший круг…';g.badge='Призрак · поиск';visible(g,false);return
   end
-  local b=match(o,g)
+  local b
+  if d then
+    b=selected
+    if not b then
+      g.status,g.badge=Duel.reason(d);visible(g,false);return
+    end
+    if not b.trail or not b.trace or g.rejected and g.rejected[b] then
+      g.status=b.trace and 'Есть дельта, траектория не сохранилась' or 'Сохранилось только итоговое время'
+      g.badge=b.trace and 'Только дельта' or 'Только финиш'
+      visible(g,false);return
+    end
+  else b=match(o,g) end
   if not b then
     g.status='Нужна полная запись чистого круга';g.badge='Нет траектории'
     if not g.waiting then U.report('guide','waiting for usable lap / '..tostring(v.compound));g.waiting=true end
     visible(g,false);return
   end
   g.waiting=nil
-  local other=b.tyre~=v.compoundIndex
+  local other=d and b.car~=vehicle or not d and b.tyre~=v.compoundIndex
   if g.ref~=b or g.other~=other then
     local reuse=g.line and g.ref and g.ref.ms==b.ms and g.ref.trail==b.trail
     if not reuse then
@@ -294,13 +322,22 @@ function M.update(o,s,c)
     local code=U.short(b.code,6)
     g.label=(other and 'Ориентир ' or 'Призрак ')..code
     g.detail=g.label..'  ·  '..U.time(b.ms)..(other and '  ·  другой состав' or b.visual and '  ·  этот заезд' or '')
+    if d then
+      g.label=b.tag
+      g.detail=d.selected.title..'  ·  '..U.time(b.ms)
+    end
     g.behind=other and g.label or 'Призрак сзади'
     U.report('guide',(other and 'fallback ' or b.visual and 'session ' or 'line ')..U.time(b.ms)..' / '..code..
       ' on '..tostring(v.compound)..' / '..g.line.n..(g.line.ground and ' XZ' or ' XYZ')..' / brake edges='..(g.events and #g.events or '-'))
   end
-  if not g.node then g.badge='Загрузка модели';loadModel(g,o.profile.id);return end
+  if not g.node and not g.marker then
+    g.badge='Загрузка модели'
+    local ok,err=pcall(loadModel,g,id,d and id~=vehicle and b or nil)
+    if not ok then fail(g,err) end
+    return
+  end
   if not g.ready then g.badge='Загрузка модели';return end
-  g.status=g.detail
+  g.status=g.marker and (g.detail..'  ·  маркер без кузова') or g.detail
   local out=l.visited and (o.settings.ghostMode or 2)~=1 and l.begin
   if l.resumed and g.lap==l.n and g.segment~=l.segment then g.segment=l.segment end
   if not o.started or not l.hasLine or not (l.begin or l.resumed) or l.visited and not out or v.pitLane or v.pitBox
@@ -318,5 +355,28 @@ function M.update(o,s,c)
   elseif abs(at-ref)<100 then g.badge='Рядом · скрыт'
   elseif at<ref then g.badge=g.behind
   else g.badge=g.label end
+end
+-- Use screen-space lines only if the selected model has no lightweight
+-- geometry. Project the actual recorded position and heading, never snap
+-- to the track centre. This symbol is not a physical vehicle.
+function M.marker(o)
+  local g=o.guide
+  if not g or not g.shown or not g.marker or not ui.projectPoint then return end
+  local function point(along,side)
+    local q,d,p=g.point,g.look,g.pos
+    q.x=p.x+along*d.x+side*d.z;q.y=p.y+.45+along*d.y;q.z=p.z+along*d.z-side*d.x
+    local a=ui.projectPoint(q)
+    if a and U.valid(a.x) and U.valid(a.y) then return a end
+  end
+  local a,b,c=point(-1,.95),point(1.9,0),point(-1,-.95)
+  local m=point(-.4,0)
+  if not a or not b or not c or not m then return end
+  local size=sqrt((c.x-a.x)^2+(c.y-a.y)^2)
+  local width=max(1.5,min(size*.055,4.5))
+  local alpha=min(.94,(g.glow or 0)*4.5)
+  local line=rgbm(.52,.89,1,alpha)
+  local tail=g.brake and rgbm(1,.09,.04,min(1,alpha*2)) or line
+  ui.drawLine(a,b,line,width);ui.drawLine(b,c,line,width)
+  ui.drawLine(a,m,tail,width*1.4);ui.drawLine(m,c,tail,width*1.4)
 end
 return M

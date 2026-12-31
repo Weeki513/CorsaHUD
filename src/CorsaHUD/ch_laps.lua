@@ -92,10 +92,18 @@ function L.referenceAt(l,p)
   local ref=L.timeAt(a,p,n)
   if ref then return ref,a,n,ms end
 end
+-- A selected opponent has its own display clock. It never becomes the
+-- source of a PR, an invalid lap fallback, or an AC performance meter.
+local function against(l,p)
+  if not l.duel then return L.referenceAt(l,p) end
+  local b=l.duel.loaded
+  if b and b.trace then return L.timeAt(b.trace,p),b.trace end
+end
 local function delta(l,c)
   if not l.hasLine or not l.valid or not l.begin or not l.ms or not l.p then return end
-  local ref=L.referenceAt(l,l.p)
+  local ref=against(l,l.p)
   if ref then return (l.ms-ref)*.001 end
+  if l.duel then return end
   if l.personal and l.personal.ms and (not l.best or l.personal.ms<l.best) then return end
   if not l.reference and l.best and c.bestLapTimeMs==l.best and l.n>0 and l.previousGood then
     return num(c.performanceMeter,-max(30,l.best*0.0005),max(30,l.best*0.0005))
@@ -123,14 +131,14 @@ local function training(l,c,v,s)
     if gate and (gate<pt-.004 or gate>p+.004) then return end
     -- Estimate crossing between telemetry frames, independent of old losses.
     local start=gate and max(pt,min(p,gate)) or p
-    local reference,trace=L.referenceAt(l,start)
+    local reference,trace=against(l,start)
     if not reference then return end
     local at=pm+(ms-pm)*(start-pt)/(p-pt)
     run={sector=sec,trace=trace,offset=at-reference}
     l.sectorRun=run
   end
   if not run or sec~=run.sector then return end
-  local ref,trace=L.referenceAt(l,p)
+  local ref,trace=against(l,p)
   if not ref or trace~=run.trace then l.sectorRun=nil;return end
   l.delta=(ms-ref-run.offset)*.001
   l.deltaSector=sec+1

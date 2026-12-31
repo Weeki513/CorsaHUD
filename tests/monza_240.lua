@@ -132,9 +132,70 @@ do
   ui.radioButton=function()return false end
   ui.checkbox=function(key) return key:find('Статус тренера',1,true)~=nil end
   opts.draw(o,{},{});assert(o.settings.trainingStatus==false and S.save(o.settings) and not S.load().trainingStatus)
-  ui.beginTabItem=function(label) return label=='Приборы' end
+  ui.beginTabItem=function(label) return label=='Призрак' end
   o.settings.ghost=true
   ui.checkbox=function(key) return key:find('Ориентир на другом',1,true)~=nil end
   opts.draw(o,{},{});assert(o.settings.ghostFallback==false and S.save(o.settings) and not S.load().ghostFallback)
+
+  -- Choose an opponent from a large catalogue and restore it for this
+  -- car/layout only. No real worker or car assets are opened in this test.
+  local D=require('ch_duel')
+  local d=D.state(o)
+  local old=ac.startBackgroundWorker
+  ac.startBackgroundWorker=function() error('Already indexed') end
+  d.fresh={};d.revision=0
+  o.book={query={path='virtual',cache='virtual',car=o.profile.id}}
+  for i=1,7 do
+    local rival={car='demo'..i,title='Model '..i,code='M',ms=80000+i*5000}
+    d.others[i]=rival;d.byCar[rival.car]=rival
+  end
+  local seen,found=0,0
+  ui.checkbox=function() return false end
+  ui.combo=function(label,preview,items)
+    assert(label=='##ghostSource' or label=='##ghostCar')
+    items()
+  end
+  ui.inputText=function() return 'Model 6',true end
+  ui.selectable=function(key)
+    if key:find('##source',1,true) then seen=seen+1;return key:match('##source5$') end
+    found=found+1
+    assert(key:match('##pickdemo6$'))
+    return true
+  end
+  opts.draw(o,{},{})
+  assert(seen==5 and found==1 and d.source==5 and d.id=='demo6')
+  assert(S.save(o.settings) and S.load().ghostChoices[d.key].id=='demo6')
+  o.singlePractice=false
+  opts.draw(o,{},{});assert(seen==5)
+  ac.startBackgroundWorker=old
+end
+-- A distance cue is valid for one approach, expires before the brake zone
+-- and never generates an extra scored tip or chime.
+do
+  local C=require('ch_cue')
+  local z={key='T600-700',name='Turn 6',first=600,last=700,way='Правый → левый'}
+  local r={lap=4,tyreSet=1,group={}}
+  local t={mode=3}
+  local o={track={length=1000},vehicle={speed=144},laps={n=5,p=.28},settings=S.decode(''),t=5}
+  local a={id='lateBrake',zone=z,short='Тормози чуть раньше',row={0,0,530},loss=735,confident=true}
+  local function try()
+    C.note(o,t,r,a)
+    C.step(o,t,r)
+  end
+  a.dirty=true;try();assert(not t.reminder)
+  a.dirty=false;a.confident=false;try();assert(not t.reminder)
+  a.confident=true;try()
+  assert(t.reminder and t.reminder.gate==530 and t.reminder.margin=='Через 320 м')
+  assert(not a.place:find('Turn') and a.margin=='Потеря 0,7 с' and not t.tip)
+  local before=t.reminder.expires
+  o.laps.p=.35;o.t=6;C.step(o,t,r)
+  assert(t.reminder and t.reminder.expires==before and t.reminder.margin=='Через 250 м')
+  o.laps.p=.48;C.step(o,t,r);assert(not t.reminder)
+  o.laps.p=.30;C.step(o,t,r);assert(not t.reminder)
+  t.mode=1;try();assert(not t.reminder and not t.upcoming)
+  t.mode=3;o.settings.cornerReminder=false;try();assert(not t.reminder and not t.upcoming)
+  o.settings.cornerReminder=true;o.grid={nearN=1};try();assert(not t.reminder)
+  o.grid=nil;o.laps.n=6;C.step(o,t,r);assert(not t.focus and not t.reminder)
+  C.note(o,t,r,{id='progress',change=139,zone=z})
 end
 return 'PASS trainer modes, default, migration, threshold, sector jitter, finish, identical collection, sound, settings UI'

@@ -1,5 +1,6 @@
 -- Live adapter. The mathematics in ch_corner is identical during replay.
 local C=require('ch_circuit')
+local Cue=require('ch_cue')
 local K=require('ch_corner')
 local Store=require('ch_corner_store')
 local U=require('ch_utils')
@@ -77,6 +78,7 @@ function M.sync(o)
   local t=o.trainer
   if not t then return end
   local mode=o.settings.engineer==false and 1 or o.settings.trainerMode or 3
+  if not o.settings.cornerReminder or mode~=t.mode then Cue.reset(t) end
   if mode~=t.mode then
     t.mode=mode;t.untilTime=nil;t.tip=nil;t.note=nil
   end
@@ -89,6 +91,7 @@ local function present(o,t,r,result,index)
   local tip={}
   for k,v in pairs(result) do tip[k]=v end
   if index then tip.title='S'..(index+1)..'  ·  '..result.title end
+  Cue.note(o,t,r,tip)
   r.advised=true
   t.tip=tip;t.untilTime=o.t+require('ch_messages').coachSeconds
   U.report('trainer',fmt('lap=%d / %s / %s / peers=%d / %s',r.lap+1,tip.title,tip.id,tip.n,tip.detail))
@@ -155,6 +158,7 @@ local function idle(t,reason)
     t.run.stopped=true
     U.report('training','lap='..(t.run.lap+1)..' / '..reason)
   end
+  Cue.reset(t)
   t.note=nil;t.badge=reason
 end
 local function progress(t,r)
@@ -181,6 +185,7 @@ function M.update(o,s,c)
   if #t.zones==0 then t.badge='Нет поворотов';return end
   if t.loading then t.badge='Тренер · загрузка';return end
   if t.tip and (not t.untilTime or o.t>=t.untilTime or v.pitLane or v.pitBox) then t.tip=nil end
+  t.reminder=nil;t.focus=nil
   if not v.compound or not l.ms or not l.n or not l.p or not v.speed or not v.steer or not v.brake or not v.gas then
     -- One missing frame must not silence the remainder of this lap.
     -- Exclude the interrupted corner, then resume at another valid entry.
@@ -230,6 +235,7 @@ function M.update(o,s,c)
     r.checkAt=o.t+1.5
     if not K.matches(r.group.env,env(o,s,c)) then r.invalid=true;idle(t,'Смена условий');return end
   end
+  if t.upcoming then Cue.step(o,t,r) end
   if not cut and not v.hitEvent and (not l.sector or l.sector==r.sector) and l.ms<(r.next or 0) and (c.wheelsOutside or 0)<3 then return end
   r.next=l.ms+31
   local x=t.x
@@ -255,7 +261,10 @@ function M.summary(o)
   if #t.zones==0 then ui.textWrapped('Недостаточно данных о поворотах трассы.');return end
   if t.summary then ui.textWrapped(t.summary) end
   local recent=t.tip or t.last
-  if recent then ui.text(recent.title);ui.textWrapped(recent.detail) end
+  if recent then
+    ui.textWrapped(recent.title..(recent.zone and recent.zone.way and '  ·  '..recent.zone.way or ''))
+    ui.textWrapped(recent.short);ui.textWrapped(recent.detail)
+  end
   if t.follow and t.follow.change and t.follow~=t.last then
     ui.text('Прошлый совет  ·  '..t.follow.name..'  '..K.delta(-t.follow.change))
   end
@@ -275,7 +284,7 @@ function M.summary(o)
     local res=t.results and t.results[q.key]
     if h or res then
       ui.separator()
-      ui.text(q.name..'   ·   '..(h and h.count or 0)..' чистых')
+      ui.textWrapped(q.name..(q.way and '  ·  '..q.way or '')..'  ·  '..math.floor(q.first or 0)..' м от старта  ·  '..(h and h.count or 0)..' чистых')
       if h then
         ui.text('PR  '..U.time(h.best[1])..'     Серия  '..(h.stable and U.time(h.stable) or '—'))
       end

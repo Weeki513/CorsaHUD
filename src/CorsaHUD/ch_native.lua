@@ -129,7 +129,7 @@ local function camera(n,o)
     -- Transparent pass costs a second draw. Only request it for the
     -- practice ghost while it is actually behind the player.
     local ghost=o.guide
-    local translucent=ghost and ghost.shown and ghost.rear or false
+    local translucent=ghost and not ghost.marker and ghost.shown and ghost.rear or false
     if translucent~=n.translucent and n.shot.setTransparentPass then
       n.shot:setTransparentPass(translucent)
       n.translucent=translucent

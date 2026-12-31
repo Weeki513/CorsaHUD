@@ -394,6 +394,37 @@ local function save(c,key,t,signature)
   end)
   if bytes+#body<=8388608 then io.save(c.cache..'/'..name,body,true) end
 end
+-- Shared legacy decoder. A comparison can read a series without creating caches.
+function A.series(c,key,initial)
+  local dir=c.path..'/'..key..'/'
+  local first=initial or io.load(dir..key..'-000001.ch2','')
+  if first and first~='' then
+    local t=A.new()
+    if A.part(t,first,key,c)~=false then
+      local files={}
+      local bytes,stamp=0,0
+      io.scanDir(dir:sub(1,-2),'*.ch2',function(f,a)
+        if not a.isDirectory and f:sub(1,#key+1)==key..'-' and f:sub(#key+2):match('^%d%d%d%d%d%d%.ch2$') then
+          files[#files+1]=f
+          bytes=bytes+(tonumber(a.fileSize) or 0)
+          stamp=math.max(stamp,tonumber(a.lastWriteTime) or 0)
+        end
+      end)
+      table.sort(files)
+      local signature=table.concat({'6',key,#files,bytes,stamp,files[#files] or ''},'/')
+      local hit=cached(c,key,signature)
+      if hit then t=hit
+      else
+        for i=2,#files do
+          A.part(t,io.load(dir..files[i],''),key,c)
+          if os.sleep and i%12==0 then os.sleep(0) end
+        end
+        if not c.readOnly then pcall(save,c,key,t,signature) end
+      end
+      return t,hit~=nil
+    end
+  end
+end
 function A.collect(c)
   local out=A.results()
   local ok,read=pcall(require('ch_library').collect,c,function(t,key)
@@ -407,34 +438,11 @@ function A.collect(c)
   end)
   table.sort(dirs)
   for _,key in ipairs(dirs) do
-    local dir=c.path..'/'..key..'/'
-    local first=io.load(dir..key..'-000001.ch2','')
-    if first and first~='' then
-      local t=A.new()
-      if A.part(t,first,key,c)~=false then
-        local files={}
-        local bytes,stamp=0,0
-        io.scanDir(dir:sub(1,-2),'*.ch2',function(f,a)
-          if not a.isDirectory and f:sub(1,#key+1)==key..'-' and f:sub(#key+2):match('^%d%d%d%d%d%d%.ch2$') then
-            files[#files+1]=f
-            bytes=bytes+(tonumber(a.fileSize) or 0)
-            stamp=math.max(stamp,tonumber(a.lastWriteTime) or 0)
-          end
-        end)
-        table.sort(files)
-        local signature=table.concat({'6',key,#files,bytes,stamp,files[#files] or ''},'/')
-        local hit=cached(c,key,signature)
-        if hit then t=hit;out.cached=(out.cached or 0)+1
-        else
-          for i=2,#files do
-            A.part(t,io.load(dir..files[i],''),key,c)
-            if os.sleep and i%12==0 then os.sleep(0) end
-          end
-          pcall(save,c,key,t,signature)
-        end
-        out.bad=out.bad+t.bad
-        if #t.laps>0 then out.runs=out.runs+1;A.aggregate(out,t,c,key) end
-      end
+    local t,hit=A.series(c,key)
+    if t then
+      if hit then out.cached=(out.cached or 0)+1 end
+      out.bad=out.bad+t.bad
+      if #t.laps>0 then out.runs=out.runs+1;A.aggregate(out,t,c,key) end
     end
     if os.sleep then os.sleep(0) end
   end

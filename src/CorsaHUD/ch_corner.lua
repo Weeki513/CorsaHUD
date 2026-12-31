@@ -95,7 +95,7 @@ local function note(z,row,hist,dirty)
       (old[PSI]==row[PSI] or n<3 or a[1][PSI]~=row[PSI]) then
     table.insert(a,1,old);n=n+1
   end
-  local result={key=z.key,name=z.name,n=n,row=row,dirty=dirty,stable=hist and hist.stable}
+  local result={key=z.key,name=z.name,zone=z,n=n,row=row,dirty=dirty,stable=hist and hist.stable}
   if n==0 then return result end
   local first=a[1]
   local loss=row[TIME]-first[TIME]
@@ -111,7 +111,7 @@ local function note(z,row,hist,dirty)
   end
   if loss< -75 and not dirty and (not old or row[TIME]<old[TIME]) then
     local exit=row[OUT]>=first[OUT]+3 and row[MS]<first[MS]-40
-    return say('gain',exit and 'Лучше выход из поворота' or 'Лучшее прохождение',
+    return say('gain',exit and fmt('На выходе быстрее на %d км/ч',row[OUT]-first[OUT]) or 'Твоё лучшее прохождение',
       fmt('Быстрее на %s с. Выход %d км/ч, раньше %d.',decimal(loss),row[OUT],first[OUT]))
   end
   if loss<125 or row[TIME]-target<75 then return result end
@@ -128,21 +128,21 @@ local function note(z,row,hist,dirty)
   -- improve the reference. Only give a cue if independent signals agree.
   if n>=3 then
     if earlier and hard and row[END]<first[END]-step and (double or row[OUT]<fastSpeed-3) then
-      return say('release','Дольше держи тормоз на входе',
-        fmt('Тормоз отпущен на %d м раньше лучшего. Вход %d км/ч, обычно %d–%d.%s',
+      return say('release','Отпусти тормоз чуть позже',
+        fmt('Отпустил тормоз на %d м раньше своего лучшего прохождения. Вошёл на %d км/ч, раньше было %d–%d.%s',
           first[END]-row[END],row[ENTRY],lo,hi,double and ' Повторное торможение.' or ''))
     elseif hard and start and first[BEGIN]>=0 and row[BEGIN]>start+step and row[BEGIN]>first[BEGIN]+step then
-      return say('lateBrake','Начни тормозить раньше',
-        fmt('Торможение на %d м позже быстрых попыток. Вход %d км/ч.',round(row[BEGIN]-start),row[ENTRY]))
+      return say('lateBrake','Тормози чуть раньше',
+        fmt('Начал тормозить на %d м позже, чем в быстрых попытках. Скорость на входе %d км/ч.',round(row[BEGIN]-start),row[ENTRY]))
     elseif row[INMS]>first[INMS]+100 and entry< -7 and start and row[BEGIN]>=0 and row[BEGIN]<start-step and not dirty then
-      return say('earlyBrake','Рано начал торможение',
-        fmt('Начал на %d м раньше быстрых попыток. На входе медленнее на %d км/ч.',round(start-row[BEGIN]),round(-entry)))
+      return say('earlyBrake','Тормози чуть позже',
+        fmt('Начал тормозить на %d м раньше, чем в быстрых попытках. Вошёл на %d км/ч медленнее.',round(start-row[BEGIN]),round(-entry)))
     elseif row[MS]>first[MS]+65 and row[OUT]<fastSpeed-3 and not dirty then
       if row[TC]>median(a,TC,top)+180 or row[SLIP]>median(a,SLIP,top)+160 then
-        return say('traction','Плавнее открывай газ',fmt('На выходе потеря тяги. Скорость %d вместо %d км/ч.',row[OUT],round(fastSpeed)))
+        return say('traction','На выходе добавляй газ плавнее',fmt('При разгоне колёса чаще буксовали или срабатывал TC. На выходе %d вместо %d км/ч.',row[OUT],round(fastSpeed)))
       elseif gas and row[GAS]>=0 and row[GAS]-gas>step and row[MIN]>=median(a,MIN,top)-5 and abs(entry)<8 then
-        return say('gas','Поздно открыл газ',
-          fmt('Газ выше 80%% на %d м позже. На выходе %d вместо %d км/ч.',round(row[GAS]-gas),row[OUT],round(fastSpeed)))
+        return say('gas','Начни разгон чуть раньше',
+          fmt('Нажал газ на 80%% на %d м позже, чем в быстрых попытках. На выходе %d вместо %d км/ч.',round(row[GAS]-gas),row[OUT],round(fastSpeed)))
       end
     end
     -- Only describe a line that was repeated in the fastest three passes.
@@ -154,24 +154,24 @@ local function note(z,row,hist,dirty)
       if l1~=-999 and max(l1,l2,l3)-min(l1,l2,l3)<=8 and abs(drift)>=15
         and (abs(row[STEER]-median(a,STEER,3))>9 or row[MIN]<median(a,MIN,top)-6) then
         local side=drift>0 and 'левее' or 'правее'
-        return say('line',fmt('Вход %s на %.1f м',side,abs(drift)*.1),
+        return say('line',drift>0 and 'На входе держись правее' or 'На входе держись левее',
           fmt('На входе на %.1f м %s трёх быстрых попыток. Выход %d вместо %d км/ч.',
             abs(drift)*.1,side,row[OUT],round(fastSpeed)))
       end
     end
     if not dirty and row[MIN]<median(a,MIN,top)-7 and row[INMS]>=first[INMS]+60 then
-      return say('minimum','Ниже скорость в повороте',
+      return say('minimum',fmt('В повороте медленнее на %d км/ч',round(median(a,MIN,top)-row[MIN])),
         fmt('Минимум %d км/ч, в быстрых попытках %d.',row[MIN],round(median(a,MIN,top))))
     end
   end
-  if double then return say('fact','Повторное торможение','Повторное нажатие тормоза внутри поворота.') end
+  if double then return say('fact','Тормозил дважды','Нажал на тормоз ещё раз внутри поворота. В лучшей попытке тормозил один раз.') end
   if dirty then return result end
   if abs(entry)>5 then
-    return say('fact',fmt('Вход %s%d км/ч',entry>0 and '+' or '−',round(abs(entry))),
+    return say('fact',fmt('Вошёл на %d км/ч %s',round(abs(entry)),entry>0 and 'быстрее' or 'медленнее'),
       fmt('На входе %d км/ч. Быстрые попытки %d.',row[ENTRY],round(median(a,ENTRY,top))))
   end
   if row[OUT]<fastSpeed-3 then
-    return say('fact',fmt('Выход медленнее на %d км/ч',round(fastSpeed-row[OUT])),
+    return say('fact',fmt('Вышел на %d км/ч медленнее',round(fastSpeed-row[OUT])),
       fmt('На выходе %d км/ч. Быстрые попытки %d.',row[OUT],round(fastSpeed)))
   end
   return result
@@ -315,7 +315,7 @@ function M.pick(r,previous,index,minLoss)
     follow.change=change
     if change>120 and previous.loss>0 and (not loss or loss.weight<change*.65) then
       follow.id='progress';follow.title=follow.name..'  ·  −'..decimal(change)..' с'
-      follow.short='Быстрее прошлой попытки'
+      follow.short='Быстрее, чем круг назад'
       follow.detail='На '..decimal(change)..' с быстрее предыдущего прохождения.'
       best=follow
     end

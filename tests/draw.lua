@@ -84,6 +84,9 @@ function ui.checkbox(key)return key==option end
 ui.radioButton=ui.checkbox
 ui.button=ui.checkbox
 function ui.slider(key,v)return v,false end
+function ui.combo() end
+function ui.selectable() return false end
+function ui.inputText(_,s) return s,false,false end
 local function tick(dt)
   F.advance(dt)
   script.update(F.sim.dt)

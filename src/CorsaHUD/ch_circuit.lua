@@ -72,6 +72,41 @@ local function automatic(m,b)
   add()
   return result
 end
+-- A chicane's hardest bend is often its second one. Integrate successive
+-- arcs instead of using that single sample as the turn-in instruction.
+local function describe(m,q,turn)
+  if not turn then return end
+  local step=m.length/m.n
+  local offset=floor((m.start or 0)*m.n+.5)
+  local arcs,arc={},nil
+  for i=floor(q.first/step),floor(q.last/step) do
+    local s=turn[(i+offset)%m.n+1]
+    if abs(s)>.0007*step then
+      local sign=s>0 and 1 or -1
+      if not arc or sign~=arc.sign or i-arc.last>max(4,60/step) then
+        arc={sign=sign,angle=0,peak=0};arcs[#arcs+1]=arc
+      end
+      arc.last=i;arc.angle=arc.angle+abs(s)
+      if arc.peak<abs(s) then arc.peak=abs(s);arc.at=i*step end
+    end
+  end
+  local bends={}
+  for _,a in ipairs(arcs) do if a.angle>=.30 then bends[#bends+1]=a end end
+  if #bends==0 then
+    for _,a in ipairs(arcs) do if a.angle>=.135 then bends[1]=a;break end end
+  end
+  if #bends==0 then return end
+  local a,b=bends[1],bends[2]
+  q.aim=U.clamp(a.at,q.first,q.last)
+  local left=a.sign==1
+  q.way=left and 'Левый' or 'Правый'
+  if b and a.sign~=b.sign then
+    q.way=left and 'Левый → правый' or 'Правый → левый'
+    if bends[3] and bends[3].sign==a.sign then q.way=q.way..(left and ' → левый' or ' → правый') end
+  elseif b then q.way=left and 'Два левых' or 'Два правых'
+  elseif a.angle>2.38 and q.last-q.first<270 then q.way=left and 'Шпилька влево' or 'Шпилька вправо'
+  end
+end
 function C.build(m,sections)
   if not m.length or m.length<180 or not m.hasLine then return {} end
   local turn=m.x and m.n and bends(m)
@@ -103,7 +138,21 @@ function C.build(m,sections)
     end
   end
   insert(sections,false)
-  if #list==0 and turn then insert(automatic(m,turn),true) end
+  if turn and #list<64 then
+    local fills={}
+    -- Some tracks provide names for only part of the lap. Keep their
+    -- original timed gates intact and only fill genuinely unmarked gaps.
+    local gap=min(72,m.length*.018)+2
+    for _,r in ipairs(automatic(m,turn)) do
+      local a,b=r[1]*m.length,r[2]*m.length
+      local clear=true
+      for _,known in ipairs(list) do
+        if b+gap>known.first and a-gap<known.last then clear=false;break end
+      end
+      if clear then fills[#fills+1]=r end
+    end
+    insert(fills,true)
+  end
   table.sort(list,function(a,b)return a.first<b.first end)
   local result={}
   for _,q in ipairs(list) do
@@ -119,6 +168,7 @@ function C.build(m,sections)
       q.index=#result+1
       q.key=string.format('T%d-%d',floor(q.first+.5),floor(q.last+.5))
       q.name=q.name~='' and U.short(q.name,18) or 'Т'..q.index
+      describe(m,q,turn)
       result[q.index]=q
     end
   end

@@ -84,6 +84,7 @@ s.roadTemperature=51;B.read(o,s,c,true);assert(not B.current(o))
 H.finish(o)
 return F.files
 """)
+rt.execute((ROOT/'tests/duel.lua').read_text(), name='duel.lua')
 with tempfile.TemporaryDirectory() as work:
     docs=Path(work)
     for name,body in files.items():

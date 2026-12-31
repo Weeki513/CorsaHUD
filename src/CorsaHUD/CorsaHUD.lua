@@ -1,4 +1,4 @@
--- CorsaHUD 3.0.1 for AC / CSP 0.2.5. Offline orders require explicit confirmation. No controller hooks.
+-- CorsaHUD 3.1.0 for AC / CSP 0.2.5. Offline orders require explicit confirmation. No controller hooks.
 local U=require('ch_utils')
 local H=require('ch_state')
 local N=require('ch_native')
@@ -15,6 +15,7 @@ local Clock=require('ch_clock')
 local Map=require('ch_map')
 local Radar=require('ch_radar')
 local Signals=require('ch_signals')
+local Guide=require('ch_ghost')
 local P=require('ch_paint')
 local Cache=require('ch_cache')
 local sim,view=ac.getSim(),ac.getUI()
@@ -41,6 +42,7 @@ end
 local function panels()
   local l,cfg=ctx.layout,ctx.settings
   local v=ctx.vehicle
+  if ctx.guide and ctx.guide.marker then protect(ctx,'guideMarker',Guide.marker,ctx) end
   ctx.fullMapSeconds=0;ctx.nearMapSeconds=0
   local tic=os.preciseClock()
   renderArea('map',l.map,Map.draw)
@@ -62,7 +64,7 @@ local function panels()
   local status=ctx.settings.engineer and EngineerView.hasStatus(ctx,j)
   if status and cfg.engineer then renderArea('pitStatus',l.pitStatus,EngineerView.status) end
   local screen=ctx.engineer and ctx.engineer.screen
-  local advisor=screen and screen~='saved' or ctx.coach and ctx.coach.tip or ctx.trainer and ctx.trainer.tip
+  local advisor=screen and screen~='saved' or ctx.coach and ctx.coach.tip or ctx.trainer and (ctx.trainer.tip or ctx.trainer.reminder)
   if advisor and not ctx.failed.strategy and not sim.needsDPad and not (j and j.active) then
     renderArea('engineer',l.advisor,EngineerView.draw)
   end
@@ -141,4 +143,4 @@ ac.onRelease(function()
   hide()
   H.finish(ctx)
 end)
-U.report('loaded','3.0.1 CSP '..tostring(ac.getPatchVersion())..' / '..tostring(ac.getPatchVersionCode()))
+U.report('loaded','3.1.0 CSP '..tostring(ac.getPatchVersion())..' / '..tostring(ac.getPatchVersionCode()))

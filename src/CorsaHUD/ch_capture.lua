@@ -44,7 +44,12 @@ function X.open(r,o)
     r.ext.live=Archive.new()
     r.ext.live.traceSize=require('ch_reference').size
     r.libraryConfig={run=r.key,car=U.clean(o.profile.id),track=U.clean(o.track.id),layout=U.clean(o.track.layout),
-      length=o.track.length,identity=r.ext.identity,patch=U.clean(ac.getPatchVersion()),cache=U.root()..'/history'}
+      length=o.track.length,identity=r.ext.identity,patch=U.clean(ac.getPatchVersion()),cache=U.root()..'/history',
+      line=o.track.start}
+    local okName,name=pcall(ac.getCarName,0)
+    local okModel,high,low=pcall(require('ch_ghost_profile').lods)
+    if okName and type(name)=='string' then r.libraryConfig.title=U.short(name,72) end
+    if okModel then r.libraryConfig.high=high;r.libraryConfig.low=low end
   end
 end
 local function ingest(r,a,b)

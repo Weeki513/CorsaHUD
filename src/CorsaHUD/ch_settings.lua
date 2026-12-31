@@ -1,8 +1,9 @@
 -- Own profile only. Never write into cfg or share persistent keys with other apps.
 local U=require('ch_utils')
 local S={}
+local Profile=require('ch_ghost_profile')
 local defaults={
-  ghostFallback=true, trainingStatus=true,
+  ghostFallback=true, trainingStatus=true, cornerReminder=true,
   ghost=false, ghostLimit=5, ghostMode=2, ghostAlpha=14, ghostReset=5, trainerMode=3,
   enabled=true, clean=true, mirror=true, mirrorHz=60, map=3, mapFixed=false, radar=true, graph=true,
   fuel=true, board=true, raceTiming=true, engineer=true, autoSetup=true, history=true, coach=true, pitKeys=true, invertStick=false, health=true, telemetry=true, debugAI=false,
@@ -13,7 +14,7 @@ local defaults={
 local limits={ghostMode={1,3},ghostAlpha={4,45},ghostReset={3,20},ghostLimit={0,15},soundLevel={5,100},f1RowDrop={-60,210},f1RadarDrop={-60,180},engineerAlpha={20,100},mirrorHz={30,120},tyreSize={85,115},radarAlpha={0,100},markerAlpha={0,100},radarOffset={-70,120},otherRadarOffset={-70,120},dialOffset={-80,90},map={1,3},mapRange={28,90},size={75,120},edge={5,10},typeSize={85,115},density={90,110},alpha={0,100},range={10,32},reserve={0,3},maxMB={8,32}}
 local validProfiles={F1=true,GT3=true,Touring=true,Drift=true}
 local function parse(str)
-  local v={cars={},dirty=false}
+  local v={cars={},ghostChoices={},dirty=false}
   for k,d in pairs(defaults) do v[k]=d end
   v.damageOverrides={}
   local oldTrainer,explicitMode
@@ -30,6 +31,11 @@ local function parse(str)
       elseif limits[key] then
         local n=U.num(tonumber(s),limits[key][1],limits[key][2])
         if n then v[key]=key=='reserve' and n or math.floor(n+0.5) end
+      end
+    elseif line:sub(1,6)=='ghost'..'\t' then
+      local car,track,layout,source,id=line:match('^ghost\t([^\t]+)\t([^\t]+)\t([^\t]*)\t([1-5])\t([^\t]*)$')
+      if car and #car<=240 and #track<=240 and #layout<=240 and (id=='' or Profile.car(id)) then
+        v.ghostChoices[Profile.key(car,track,layout)]={source=tonumber(source),id=id~='' and id or nil}
       end
     elseif line:sub(1,5)=='body\t' then
       local id,lo,hi=line:match('^body\t([^\t]+)\t(%d+)\t(%d+)$')
@@ -71,6 +77,9 @@ function S.encode(v)
   for id,pair in pairs(v.damageOverrides or {}) do
     list[#list+1]=table.concat({'body',U.clean(id),pair[1],pair[2]},'\t')
   end
+  for k,b in pairs(v.ghostChoices or {}) do
+    if b.source~=1 or b.id then list[#list+1]='ghost\t'..k..'\t'..b.source..'\t'..(b.id or '') end
+  end
   table.sort(list)
   return table.concat(list,'\n')..'\n'
 end
@@ -92,6 +101,9 @@ end
 function S.reset(v,id)
   for k,d in pairs(defaults) do v[k]=d end
   v.cars[id]=nil;v.damageOverrides[id]=nil
+  for k in pairs(v.ghostChoices or {}) do
+    if k:match('^([^\t]+)')==id then v.ghostChoices[k]=nil end
+  end
   v.dirty=true
 end
 return S

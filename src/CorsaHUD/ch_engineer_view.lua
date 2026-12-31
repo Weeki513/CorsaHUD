@@ -4,6 +4,7 @@ local E=require('ch_engineer')
 local Order=require('ch_order')
 local Messages=require('ch_messages')
 local Notices=require('ch_notices')
+local Cue=require('ch_cue')
 local C=P.C
 local V={}
 local opacity,tint
@@ -135,20 +136,27 @@ end
 local function trainer(o,spare)
   if o.settings.trainerMode==1 or o.settings.engineer==false then return end
   local t=o.trainer
-  local note=t and t.tip
-  if not note or not t.untilTime or o.t>=t.untilTime then return end
-  if not note.announced then
+  local note=t and (t.tip or t.reminder)
+  if not note then return end
+  local nextTurn=note==t.reminder
+  local untilTime=nextTurn and note.expires or t.untilTime
+  if not untilTime or o.t>=untilTime then return end
+  if not nextTurn and not note.announced then
     note.announced=true
     require('ch_utils').report('trainer shown',note.title..' / '..note.id)
     Notices.play(o,false,'trainer-'..note.id)
   end
-  local colour=(note.loss<0 or note.id=='progress') and C.lime or C.amber
+  local colour=((note.loss or 0)<0 or note.id=='progress') and C.lime or C.amber
   P.offsetY(-spare)
   matte(o,69)
-  P.countdown(0,69,438,14,o.t,t.untilTime,Messages.coachSeconds,colour)
+  P.countdown(0,69,438,14,o.t,untilTime,nextTurn and note.life or Messages.coachSeconds,colour)
   P.rect(0,10,4,49,colour,2)
-  P.text(16,4,410,26,note.title,18.5,colour)
-  P.text(16,29,408,33,note.short,21,C.white)
+  local left=Cue.sign(P,note,colour)
+  if note.place then
+    P.text(left,4,299-left,25,note.place,17.5,C.paper)
+    P.right(302,4,123,25,note.margin,17.5,colour)
+  else P.text(left,4,424-left,25,note.title,18.5,colour) end
+  P.text(left,28,424-left,33,note.short,21,C.white)
   P.offsetY(spare-323)
 end
 function V.draw(o)

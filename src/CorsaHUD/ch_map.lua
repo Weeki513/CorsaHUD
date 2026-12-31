@@ -5,6 +5,7 @@ local T=require('ch_track')
 local Cache=require('ch_cache')
 local Road=require('ch_road')
 local Marks=require('ch_mapmarks')
+local Cue=require('ch_cue')
 local C=P.C
 local max,min,floor,pi=math.max,math.min,math.floor,math.pi
 local M={}
@@ -128,6 +129,7 @@ local function mapBody(o,a,close)
     end
     Road.ticks(a,m,true)
   else imageMap(a,m) end
+  if not close then Cue.map(o,a,P) end
   Marks.draw(a,o,close)
 end
 local function label(x,y,w,t,size)

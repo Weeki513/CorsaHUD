@@ -29,7 +29,9 @@ function S.draw(o)
   if flag and o.service and o.service[v.raceFlag] and o.layout.capacity>0 and not o.failed.notices then flag=nil end
   local msg,col
   if o.settings.warn then msg,col=warning(o) end
-  local value=o.settings.showDelta and l.delta
+  local duel=l.duel
+  local result=duel and duel.last
+  local value=o.settings.showDelta and (result and result.gap*.001 or l.delta)
   local invalid=o.settings.showDelta and l.hasLine and l.cut and v.driver and not v.pitLane and o.started and (l.ms or 0)>600
   if value then
     local color=value<-.0005 and C.green or value>.0005 and C.red or C.paper
@@ -37,7 +39,18 @@ function S.draw(o)
     local width=336
     P.rect(139,0,width,36,C.dash,13)
     P.outline(139.5,.5,width-1,35,C.edge,13,1)
-    if l.deltaSector then
+    if duel and (result or duel.loaded) then
+      -- Under the mirror only the selected car's raw clock is compared.
+      -- Returning or capping the displayed model never changes this gap.
+      local name=result and result.tag or duel.loaded.tag
+      if l.deltaSector then name='ГРЯЗНЫЙ · S'..l.deltaSector
+      elseif result then name='КРУГ · '..name end
+      local faster=value<-.0005 and 'быстрее' or value>.0005 and 'медленнее' or 'вровень'
+      P.mid(144,0,118,36,name,16,l.deltaSector and C.lapRed or C.paper)
+      P.line(263,7,263,29,C.line,1)
+      P.digits(267,1,111,34,txt,25,color,0)
+      P.mid(378,0,91,36,faster,15.5,color)
+    elseif l.deltaSector then
       P.mid(148,0,118,36,'КРУГ ГРЯЗНЫЙ',15,C.lapRed)
       P.line(272,8,272,28,C.line,1)
       P.mid(275,0,48,36,'S'..l.deltaSector,19,C.paper)

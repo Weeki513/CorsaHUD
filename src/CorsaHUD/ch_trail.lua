@@ -49,7 +49,7 @@ function M.brake(list,t)
 end
 local function feed(a,t,x,y,z,brake)
   if a.bad then return end
-  if not valid(t) or t<0 or t>600000 or not valid(x) or not valid(y) or not valid(z)
+  if not valid(t) or t<0 or t>1800000 or not valid(x) or not valid(y) or not valid(z)
     or t<a.t or t-a.t>350 or not a.x and t>130 then a.bad=true;return end
   if a.x and (x-a.x)^2+(z-a.z)^2>(2+(t-a.t)*.19)^2 then a.bad=true;return end
   pedal(a,t,brake)
@@ -67,10 +67,10 @@ local function new(segment,lap,hz)
   return {segment=segment,lap=lap,hz=hz or 30,count=0,edges={},on=false,t=0,next=0,pos={},step={},data={}}
 end
 local function finish(a,ms,prefix)
-  if a and not a.bad and a.x and ms and ms>=10000 and ms<=600000
+  if a and not a.bad and a.x and ms and ms>=10000 and ms<=1800000
       and a.t<=ms and ms-a.t<=260 and a.next>=ms-260 then
     if not a.encoded then
-      a.encoded=prefix..table.concat(a.data)
+      a.encoded=(a.hz==15 and 'V' or prefix)..table.concat(a.data)
       a.pedals=a.edges and table.concat(a.edges,',')
     end
     return a.encoded,a.pedals
@@ -119,7 +119,9 @@ function M.sample(r,l,c,o,s)
   local a=r.recordPath
   if not a or a.segment~=r.segment or a.lap~=l.n then
     r.priorPath=a
-    a=new(r.segment,l.n);r.recordPath=a
+    -- A 30 Hz Nordschleife lap can exhaust the geometry budget. Retain
+    -- the full circuit at 15 Hz with the same cubic playback interpolation.
+    a=new(r.segment,l.n,o and o.track and (o.track.length or 0)>11000 and 15 or 30);r.recordPath=a
     if o and s and s.raceSessionType==1 and s.carsCount==1 and not s.isOnlineRace then
       a.solo=true;a.set=o.tyreSet;a.tyre=o.vehicle.compoundIndex;a.code=o.vehicle.compound
       a.env={temp=s.roadTemperature,air=s.ambientTemperature,wet=s.rainWetness,grip=s.roadGrip}
@@ -144,10 +146,10 @@ function M.attach(r,b)
   end
 end
 function M.decode(text,ms)
-  if type(text)~='string' or not valid(ms) or ms<10000 or ms>600000 or #text>76016 then return end
+  if type(text)~='string' or not valid(ms) or ms<10000 or ms>1800000 or #text>76016 then return end
   local flag=text:sub(1,1)
-  if flag~='Y' and flag~='X' and flag~='Z' then return end
-  local a={x={},y={},z={},n=0,stepMs=flag=='Z' and 1000/30 or 100,ground=flag=='X',ms=ms}
+  if flag~='Y' and flag~='X' and flag~='Z' and flag~='V' then return end
+  local a={x={},y={},z={},n=0,stepMs=flag=='Z' and 1000/30 or flag=='V' and 1000/15 or 100,ground=flag=='X',ms=ms}
   local v,d={0,0,0},{0,0,0}
   local cols={a.x,a.y,a.z}
   local u,m,k=0,1,1
@@ -193,7 +195,7 @@ end
 -- This function must only run on a worker thread.
 function M.recover(c,b)
   if not c or not c.path or not b or not b.src or not b.src:match('^ch%-%d+%-%d+$')
-    or not b.segment or not b.lap or not b.ms or b.ms>600000 or not b.trace then return end
+    or not b.segment or not b.lap or not b.ms or b.ms>1800000 or not b.trace then return end
   local signature=table.concat({'#CHPATH1',b.src,b.segment,b.lap,b.ms,c.car,c.track,c.layout,c.patch,c.identity or ''},'\t')..'\n'
   local file=c.cache and c.cache..'/guide.tsv'
   local saved=file and io.load(file,'') or ''
@@ -257,17 +259,73 @@ function M.recover(c,b)
   end
   local data,braking=finish(a,b.ms,'X')
   if not data or not M.decode(data,b.ms) then return end
-  if braking and stops and (cached=='' or cached:sub(1,9)=='#CHPATH1\t') and io.save and io.move then
+  if not c.readOnly and braking and stops and (cached=='' or cached:sub(1,9)=='#CHPATH1\t') and io.save and io.move then
     local tmp=stops..'.new'
     local text=signature..braking
     if io.save(tmp,text,true) and io.load(tmp,'')==text then io.move(tmp,stops,true) end
   end
   if b.trail then return b.trail,braking end
-  if file and (saved=='' or saved:sub(1,9)=='#CHPATH1\t') and io.save and io.move then
+  if not c.readOnly and file and (saved=='' or saved:sub(1,9)=='#CHPATH1\t') and io.save and io.move then
     local tmp=file..'.new'
     local body=signature..data
     if io.save(tmp,body,true) and io.load(tmp,'')==body then io.move(tmp,file,true) end
   end
   return data,braking
+end
+-- A rotated 20 Hz stream can lack the beginning of a lap. Only for a
+-- separately qualified driver record, recover X/Z from a complete Studio
+-- stream for that same lap. Never splice streams or promote a journal lap.
+function M.review(c,b)
+  if not c.cache or not c.identity or c.identity=='' or not b.trace or #b.trace~=1500 then return end
+  local dir=c.cache..'/review'
+  if io.load(dir..'/owner.txt','')~='#CorsaHUD review 1' then return end
+  local names,rows={},{}
+  io.scanDir(dir,'*.rev',function(k,a)
+    if k:match('^slot%-%d%d%d%d%.rev$') and not a.isDirectory and #names<512
+        and (tonumber(a.fileSize) or 0)<=32768 then names[#names+1]=k end
+  end)
+  local signature=table.concat({'#CHREV','1',b.src,c.car,c.track,c.layout},'\t')..'\t'
+  local function split(s)
+    local list={}
+    for x in (s..'\t'):gmatch('([^\t]*)\t') do list[#list+1]=x end
+    return list
+  end
+  for i,name in ipairs(names) do
+    local body=io.load(dir..'/'..name,'')
+    if body and #body<=32768 and body:sub(1,#signature)==signature then
+      local head,labels,lines,count=body:match('^([^\r\n]+)\r?\n([^\r\n]+)\r?\n(.*)\n#end\t(%d+)%s*$')
+      if not count then return end
+      local h,col=split(head),{}
+      if h[10]~='DRIVER' or h[12]~=c.patch or h[14]~=c.identity or abs((tonumber(h[8]) or 0)-c.length)>1 then return end
+      for j,k in ipairs(split(labels)) do col[k]=j end
+      local n=0
+      for s in lines:gmatch('[^\r\n]+') do
+        local id,seg,lap,t=s:match('^(%d+)\t(%d+)\t[^\t]+\t(%d+)\t(%d+)\t')
+        if id then n=n+1 end
+        if tonumber(seg)==b.segment and tonumber(lap)==b.lap-1 then
+          local f=split(s)
+          if f[col.valid]~='1' or f[col.pit]~='0' or f[col.box]~='0' or tonumber(f[col.compound])~=b.tyre
+            or f[col.compoundCode]~=b.code or (tonumber(f[col.lapCutsCount]) or 0)>0 or #rows>12000 then return end
+          local p=tonumber(f[col.progress])
+          if not p or p<0 or p>1 then return end
+          local z=p*#b.trace
+          local j=min(#b.trace-1,floor(z))
+          local left=j==0 and 0 or b.trace[j]
+          if abs(left+(b.trace[j+1]-left)*(z-j)-tonumber(t))>200 then return end
+          rows[#rows+1]={tonumber(id),tonumber(t),tonumber(f[col.posX]),tonumber(f[col.posZ]),tonumber(f[col.brake])}
+        end
+      end
+      if n~=tonumber(count) then return end
+    end
+    if i%16==0 and os.sleep then os.sleep(0) end
+  end
+  table.sort(rows,function(o,p) return o[1]<p[1] end)
+  local a=new(b.segment,b.lap-1,10)
+  for i,r in ipairs(rows) do
+    if i>1 and rows[i-1][1]>=r[1] then return end
+    feed(a,r[2],r[3],0,r[4],r[5])
+  end
+  local text,braking=finish(a,b.ms,'X')
+  if text and M.decode(text,b.ms) then return text,braking end
 end
 return M
