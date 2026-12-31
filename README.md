@@ -1,6 +1,6 @@
 # CorsaHUD
 
-Приборы, радар, персональный тренер и пит-стратегия для **Assetto Corsa**. Приложение работает на стороне игры через Custom Shaders Patch. Тренер сравнивает повороты с вашими собственными прохождениями. Телеметрия и история остаются на вашем компьютере.
+Приборы, радар, персональный тренер, пит-стратегия и анализ заездов для **Assetto Corsa**. Приложение работает на стороне игры через Custom Shaders Patch. Тренер сравнивает повороты с вашими собственными прохождениями. Телеметрия и история остаются на вашем компьютере.
 
 [**Скачать последний выпуск**](https://github.com/Weeki513/CorsaHUD/releases/latest) · [Руководство](docs/guide.md) · [Изменения](CHANGELOG.md) · [Сборка и тесты](CONTRIBUTING.md)
 
@@ -44,10 +44,16 @@
 
 ## После заезда
 
-Запустите `02 Сравнить круги.command`. Откроется локальный отчёт, где можно сравнить газ, тормоз, скорость и другие каналы по дистанции или времени. Для возврата к предыдущей управляемой установке есть `04 Восстановить.command`. Подробнее о [хранении данных и восстановлении](docs/guide.md#после-заезда).
+**Запустите `00 Аналитика.command` в распакованном комплекте.** CorsaHUD Studio собирает историю практик и гонок на этом компьютере. Откройте «Заезды», отфильтруйте сессии по машине, конфигурации трассы, дате и условиям. В обзоре выберите «Разобрать», чтобы сразу попасть на участок с наибольшей разницей во времени.
+
+- **Телеметрия** синхронизирует два круга на графиках и карте. Видны точки торможения, скорость в повороте, выход на газ и изменение дельты.
+- **Тренер и прогресс** показывают повторяющиеся потери и стабильность собственных прохождений.
+- **Стратегия и настройки авто** помогают сверить предложения инженера с работами в боксах, проследить расход, износ и сравнить настройки.
+
+[Как открыть Studio из Finder, обновить архив и прочитать данные](docs/guide.md#после-заезда). Команда `02 Сравнить круги.command` по-прежнему открывает компактный просмотрщик.
 
 ## English
 
-CorsaHUD is a Russian-language Lua HUD for the original Assetto Corsa. It includes an offline corner coach, a practice ghost, proximity radar, pit assistance and a local lap viewer. The packaged installer targets macOS with CrossOver and CSP 0.2.5. See the [English quick start](docs/guide.md#english-quick-start) and [build instructions](CONTRIBUTING.md).
+CorsaHUD is a Russian-language Lua HUD for the original Assetto Corsa. It includes an offline corner coach, a practice ghost, proximity radar, pit assistance and CorsaHUD Studio for offline practice and race analysis. Run `00 Аналитика.command` after driving to refresh your private report. The packaged installer targets macOS with CrossOver and CSP 0.2.5. See the [English quick start](docs/guide.md#english-quick-start) and [build instructions](CONTRIBUTING.md).
 
 Independent community project. Assetto Corsa, Custom Shaders Patch, cars, tracks and game assets are not included.

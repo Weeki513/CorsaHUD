@@ -246,7 +246,11 @@ local function data(o,meters)
   if r.extError then ui.textWrapped('Запись инженера прервана  ·  '..tostring(r.extError))
   elseif r.ext then ui.text('Инженер   '..r.ext.count..' замеров') end
   if r.key then ui.text(r.key..'  /  '..r.rows..' строк') end
-  ui.textWrapped('Файлы в Документы / Assetto Corsa / CorsaHUD / telemetry. Для сравнения выберите эту папку в локальном анализаторе.')
+  ui.textWrapped('После заезда откройте CorsaHUD Studio или 00 Аналитика.command на Mac.')
+  if cfg.telemetry and cfg.history then
+    ui.textWrapped(r.reviewOff and 'Журнал Studio недоступен. Основная запись сохраняется отдельно.' or
+      'Журнал Studio  ·  дополнительно до 16 МиБ для разбора длинных заездов.')
+  end
   ui.separator()
   ui.text('Lua   '..(meters.p95 and string.format('p95 %.2f  /  p99 %.2f мс',meters.p95,meters.p99) or 'идёт замер'))
   if meters.engineerMean then

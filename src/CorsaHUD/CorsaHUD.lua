@@ -1,4 +1,4 @@
--- CorsaHUD 2.4.0 for AC / CSP 0.2.5. Offline orders require explicit confirmation. No controller hooks.
+-- CorsaHUD 3.0.0 for AC / CSP 0.2.5. Offline orders require explicit confirmation. No controller hooks.
 local U=require('ch_utils')
 local H=require('ch_state')
 local N=require('ch_native')
@@ -141,4 +141,4 @@ ac.onRelease(function()
   hide()
   H.finish(ctx)
 end)
-U.report('loaded','2.4.0 CSP '..tostring(ac.getPatchVersion())..' / '..tostring(ac.getPatchVersionCode()))
+U.report('loaded','3.0.0 CSP '..tostring(ac.getPatchVersion())..' / '..tostring(ac.getPatchVersionCode()))

@@ -12,6 +12,7 @@ source .venv/bin/activate
 python -m pip install lupa==2.9
 python tests/run.py --samples dist/samples
 python tests/capture_check.py
+python tests/studio_check.py
 python tests/menu_cells.py
 python tests/library_check.py
 node tests/analysis.js dist/samples
@@ -48,10 +49,15 @@ For a local preview of the HUD, run `python tools/preview.py` with Chrome instal
 | `ch_ghost.lua`, `ch_trail.lua` | Reference lap recording and practice ghost |
 | `ch_engineer.lua`, `ch_strategy.lua`, `ch_order.lua` | Planning, user approval, pit-menu verification and service checks |
 | `tools/manager.py`, `tools/garage.py` | Installation, rollback and per-installation profile generation |
-| `analysis/` | Offline lap viewer |
+| `src/CorsaHUD/ch_review.lua` | Size-limited secondary recording for long stints and pit decisions |
+| `studio/` | Offline session browser, synchronized traces, strategy, coaching and setup views |
+| `tools/studio.py`, `tools/studio_data.py` | Import, validate, reconcile and archive measurements in standalone HTML |
+| `analysis/` | Compact lap viewer |
 | `tests/` | Synthetic fixtures, regression suites and optional replay adapters |
 
 Vehicle size tables contain compact numeric approximations used by the radar and schematic. The developer tools can regenerate measurements from locally installed models. No car models, skins, game binaries, private garage inventory or personal laps are required in the repository.
+
+The Studio test drives the Lua recorder with synthetic input, adds synthetic order receipts, checks the main and fallback data, then tests archive reuse and invalid files. The generated `CorsaHUD-Studio.html` contains private telemetry. Only the viewer templates belong in source control. Keep the embedded JSON escaped, build a clean package and exercise a new report with no network access.
 
 ## Changes
 

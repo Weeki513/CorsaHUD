@@ -3,6 +3,7 @@ local Strategy=require('ch_strategy')
 local U=require('ch_utils')
 local Notices=require('ch_notices')
 local Order=require('ch_order')
+local Journal=require('ch_review')
 local Pressure=require('ch_pressure')
 local E={tap=1,hold=2.5,idle=20}
 local min,max,abs,floor,ceil=math.min,math.max,math.abs,math.floor,math.ceil
@@ -184,6 +185,7 @@ local function compose(o,a,mode)
   a.pressureRevision=o.stint and o.stint.revision
 end
 local function show(o,a,screen)
+  if screen=='offer' then Journal.note(o,a,'offer') end
   a.empty=nil
   a.revisionTitle=nil;a.screen=screen;a.cursor=1;a.ready=false;a.repeatAt=nil;a.folded=nil
   a.expires=o.t+(screen=='saved' and 6 or E.idle)
@@ -210,6 +212,7 @@ function E.open(o,screen)
     refreshFuel(o,a.plan)
   else compose(o,a,1) end
   a.stint=o.stint
+  if not screen and not a.saved then Journal.note(o,a,'draft') end
   show(o,a,screen or 'edit')
   if o.profile.type==1 and a.needsFuel and not a.plan.fuel and a.screen=='offer' then
     a.screen='edit';a.cursor=3
@@ -252,13 +255,14 @@ function E.alternative(o,dir)
   end
   a.plan=plans[mode] or plans[1];a.mode=a.plan.mode;a.stint=o.stint;a.edited=false
   a.pressureRevision=o.stint and o.stint.revision
+  if a.mode~=4 then Journal.note(o,a,'alternative') end
   show(o,a,'edit')
 end
 function E.confirm(o)
   local a=values(o)
   if o.order and o.order.active then return end
   if not a.screen or a.screen=='saved' then E.open(o);return end
-  if a.mode==4 then E.close(o);return end
+  if a.mode==4 then Journal.note(o,a,'dismissed');E.close(o);return end
   local p=a.plan
   if p.lap and o.laps.lap and p.lap<o.laps.lap then
     compose(o,a,a.mode);show(o,a,'edit');return
@@ -286,6 +290,7 @@ function E.confirm(o)
   a.mask=status(o,a)
   a.edited=false
   show(o,a,'saved')
+  Journal.note(o,a,'approved')
   Order.submit(o,a,a.saved)
 end
 function E.move(o,dx,dy)

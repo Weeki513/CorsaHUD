@@ -7,6 +7,7 @@ ROOT=Path(__file__).resolve().parents[1]
 DIST=ROOT/"distribution"
 NAME="CorsaHUD-"+VERSION
 SCRIPTS={
+    "00 Аналитика.command":"studio",
     "01 Установить.command":"install",
     "02 Сравнить круги.command":"compare",
     "03 Удалить.command":"uninstall",

@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 
 from build_view import build
+from studio import FILES as STUDIO
 from manager import APP, VERSION, verify
 from package_core import NAME, ROOT, all_files, archive, copy, finalize, sha
 
@@ -29,7 +30,7 @@ def prepare(root):
     # Never bundle a driver-specific car registry or any prebuilt executable.
     (dest / 'garage.lua').write_text('-- Populated by the local installer.\nreturn {}\n', encoding='utf-8')
     subprocess.run(['sh', str(ROOT / 'tools/build_arrows.sh'), str(dest / 'CHPit.exe')], check=True)
-    for name in DOCS:
+    for name in DOCS + STUDIO:
         copy(ROOT / name, root / name)
     build(root / 'CorsaHUD-Laps.html')
     finalize(root)

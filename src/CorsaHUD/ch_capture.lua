@@ -4,6 +4,7 @@ local Ring=require('ch_ring')
 local Library=require('ch_library')
 local Trail=require('ch_trail')
 local Archive=require('ch_archive')
+local Journal=require('ch_review')
 local X={}
 local keys={'FL','FR','RL','RR'}
 local fields='row segment stampMs lap lapMs progress sector valid prevMs prevValid speed pit box tyreSet compound compoundCode fuel tank fuelRate wearRate damageRate airC trackC grip rain wet water windKmh windDeg engineLife gearbox waterC oilC damageFront damageRear damageLeft damageRight pitLimit place flags penalty wheelsOut ballast restrictor tc tc2 abs bias ers totalLaps cars'
@@ -16,6 +17,7 @@ for i=1,4 do header=header..'\t'..keys[i]..'_travel\t'..keys[i]..'_slipAngle' en
 X.header=header
 local cols={}
 for name in header:gmatch('[^\t]+') do cols[#cols+1]=name end
+Journal.columns(cols)
 local function bit(v) if v==nil then return '' end;return v and 1 or 0 end
 local function num(x) if U.valid(x) then return x end;return '' end
 local function setup()
@@ -35,6 +37,7 @@ local function setup()
 end
 X.setup=setup
 function X.open(r,o)
+  r.review=nil;r.reviewOff=nil
   local ok,identity=pcall(U.identity,r.meta:match('^#CHUD\t1\t[^\t]+\t([^\t]+)') or '')
   r.ext={lines={},cells={},part=0,count=0,next=0,setup='',identity=ok and identity or '',meta=r.meta:gsub('^#CHUD\t1\t','#CHENG\t2\t')}
   if r.ring and o.settings.history and not r.ai and o.track.length and JSON and ac.startBackgroundWorker then
@@ -115,6 +118,7 @@ local function sample(r,o,c,s)
       if not ok then r.libraryError=tostring(e);U.report('history write',e);a.live=nil end
     end
   end
+  Journal.sample(r,o,b,c)
   local line=snapshot..table.concat(b,'\t')
   if r.ring and (a.bytes or 0)+#line+#a.meta+#header+192>Ring.ch2 then
     X.flush(r,false,true)
@@ -159,6 +163,7 @@ local function write(r,final,force)
   end
 end
 function X.flush(r,final,force)
+  if final or force then Journal.flush(r,final) end
   local ok,e=pcall(write,r,final,force)
   if not ok then fail(r,e) end
 end
