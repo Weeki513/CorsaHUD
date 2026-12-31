@@ -24,6 +24,7 @@ local function state(o)
 end
 D.state=state
 local function clear(d)
+  d.auto=nil;d.skipAuto=nil;d.noLocal=nil;d.noPath=nil;d.nextAuto=nil
   d.selected=nil;d.loaded=nil;d.request=nil;d.failed=nil;d.last=nil;d.finishTarget=nil
 end
 function D.choose(o,source,id)
@@ -44,7 +45,7 @@ local function accept(winner,byCar)
   if Profile.newer(winner,byCar[winner.car]) then byCar[winner.car]=winner end
 end
 local function index(d)
-  d.byCar={};d.setups={};d.cars={};d.others={}
+  d.byCar={};d.setups={};d.cars={};d.others={};d.nextAuto=nil;d.skipAuto=nil;d.noPath=nil
   local function include(g)
     if not g then return end
     for _,b in ipairs(g.cars) do accept(b,d.byCar) end
@@ -119,7 +120,7 @@ local function same(a,b)
   return a==b or a and b and a.src==b.src and a.ms==b.ms and a.car==b.car and a.lap==b.lap and a.segment==b.segment
 end
 local function load(o,d,b)
-  if same(d.selected,b) then return end
+  if same(d.selected,b) and not (d.failed and d.selected~=b) then return end
   d.selected=b;d.loaded=nil;d.failed=nil;d.request=nil
   if not b then return end
   local c=query(o)
@@ -152,6 +153,26 @@ local function build(o,d,now)
   d.raw=src;d.onSet=o.tyreSet;d.depart=v.pitLane;d.wasBox=v.pitBox
   d.setup=Profile.live(v,src)
 end
+-- Only a missing own ghost can trigger this. Prefer a full driving line.
+-- Older records may be recoverable from the local review, so try those
+-- second. Never switch the driver's saved mode, PR, coach or setup source.
+local function alternate(d)
+  if d.auto and d.selected and (d.failed or d.loaded and not d.loaded.trail) then
+    d.skipAuto=d.skipAuto or {}
+    d.skipAuto[d.selected.car]=true;d.nextAuto=nil
+  end
+  if d.nextAuto~=nil then return d.nextAuto or nil end
+  local line,recoverable
+  for _,b in ipairs(d.others) do
+    if not (d.skipAuto and d.skipAuto[b.car]) then
+      if b.geometry and b.hasModel then line=b;break end
+      if b.geometry and not line then line=b end
+      if b.timed and not recoverable then recoverable=b end
+    end
+  end
+  d.nextAuto=line or recoverable or false
+  return d.nextAuto or nil
+end
 function D.sync(o,s)
   local cfg,l=o.settings,o.laps
   l.duel=nil
@@ -165,8 +186,11 @@ function D.sync(o,s)
   if d.source~=source or d.id~=(choice and choice.id) then
     d.source=source;d.id=choice and choice.id;d.nextPoll=nil;clear(d)
   end
-  if d.source==1 then return end
-  l.duel=d
+  local enabled=cfg.ghostAutoCar and (d.source==3 or d.source==1 and d.noLocal)
+  if d.source==1 and not enabled then
+    if d.auto then clear(d) end
+    return
+  end
   scan(o,d)
   local b
   if d.source==2 then b=d.cars[1]
@@ -175,7 +199,21 @@ function D.sync(o,s)
     build(o,d,o.t)
     b=d.setups[d.setup]
   elseif d.source==5 and d.id~=d.current then b=d.byCar[d.id] end
+  -- A clock-only PR still deserves a chance to recover from local
+  -- telemetry. If recovery failed, retain its clock when no stand-in
+  -- exists. Never load the same irrecoverable PR on every frame.
+  if enabled and b and same(d.selected,b) and (d.failed or d.loaded and not d.loaded.trail) then
+    d.noPath=b
+  end
+  local auto=false
+  if enabled and (not b or same(b,d.noPath)) then
+    local other=alternate(d)
+    if other or not b then b=other;auto=true end
+  end
+  if (auto or false)~=(d.auto or false) then d.last=nil;d.finishTarget=nil end
+  d.auto=auto
   load(o,d,b)
+  if not auto or d.loaded and d.loaded.trail then l.duel=d end
 end
 -- Freeze the actual opponent at the line. The new result can become the
 -- next target while the previous gap is still being displayed.
@@ -198,6 +236,7 @@ function D.reason(d)
   if d.indexError then return 'Ошибка чтения истории','Ошибка архива' end
   if d.failed then return 'Запись изменилась. Обнови список.','Нет записи' end
   if d.request or not d.fresh then return 'Ищу подходящую запись…','Поиск записи' end
+  if d.auto and not d.selected then return 'Нет доступной траектории на этой конфигурации.','Нет траектории' end
   if d.source==5 and not d.id then
     if #d.others==0 then return 'Здесь пока нет чистого круга другой машины.','Нет других авто' end
     return 'Выбери машину для сравнения','Выбери машину'

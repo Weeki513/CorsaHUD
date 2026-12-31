@@ -9,6 +9,19 @@ from run import ROOT, lua51
 
 sys.path.insert(0, str(ROOT/'tools'))
 import studio
+from studio_data import recorded_impact
+
+signal = dict(contact=1, cars=1, segment=1, lap=1, row=7, stampMs=1020)
+pulse = dict(signal, hit=.001, gain=0)
+assert not recorded_impact(dict(signal, impact=0), None)
+assert recorded_impact(dict(signal, impact=1), pulse)
+assert not recorded_impact(signal, pulse)
+assert recorded_impact(signal, dict(pulse, gain=.3))
+assert recorded_impact(signal, dict(pulse, row=8))
+assert recorded_impact(dict(signal, cars=2), pulse)
+assert recorded_impact(signal, None)
+assert recorded_impact(signal, dict(pulse, hit=None))
+assert recorded_impact(dict(signal, stampMs=None), dict(pulse, stampMs=None))
 
 def race(settings=''):
     vm=lua51.LuaRuntime(unpack_returned_tuples=True)

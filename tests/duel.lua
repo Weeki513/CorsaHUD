@@ -175,13 +175,58 @@ assert(o.guide.marker and o.guide.modelID=='test_b' and not handles[1].freed)
 handles[1].done(nil,{})
 assert(handles[1].freed==1 and o.guide.marker and o.guide.modelID=='test_b')
 local strokes=0
-ui={projectPoint=function(x) return {x=x.x,y=x.z} end,drawLine=function()strokes=strokes+1 end}
+ui={projectPoint=function(x) return {x=x.x*30,y=x.z-x.y*30} end,drawLine=function()strokes=strokes+1 end}
 local g=o.guide
 g.pos.x=12;g.pos.z=0;g.look.x=0;g.look.z=1;g.shown=true;g.glow=.14;g.brake=true
-G.marker(o);assert(strokes==4)
+g.up.y=1
+G.marker(o);assert(strokes==12)
+ui.projectPoint=function(x) return {x=x.x*2,y=x.z-x.y*2} end
+G.marker(o);assert(strokes==17)
 ui.projectPoint=function() return {x=math.huge,y=0} end
-G.marker(o);assert(strokes==4)
+G.marker(o);assert(strokes==17)
 G.release(o);assert(not o.guide)
+-- A new car gets a temporary line from the same layout. Prefer an actual
+-- mesh to a quicker marker, keep explicit choices strict and never turn
+-- another car's lap into a PR. A new own recording displaces the stand-in.
+do
+  local fresh=query('unseen')
+  fresh.guide=true
+  local prefer=query('marker_car')
+  save(prefer,{lap(1,25000)})
+  local x={profile={id=fresh.car,type=1,preset={}},settings=S.decode('ghost\t1'),track=track,vehicle=v,
+    laps=L.new(s,track),book={query=fresh},rec={},tyreSet=1,t=1,started=true,failed={}}
+  local z=x.laps
+  assert(x.settings.ghostAutoCar)
+  D.sync(x,s);G.update(x,s,c);assert(x.duel.noLocal)
+  D.sync(x,s)
+  local zt=x.duel
+  assert(zt.auto and z.duel==zt and zt.loaded.car=='test_a' and zt.loaded.low)
+  assert(not z.personal and not x.settings.ghostChoices[zt.key])
+  local pending=zt.loaded
+  for n=1,120 do D.sync(x,s) end
+  assert(zt.loaded==pending)
+  x.settings.ghostAutoCar=false;D.sync(x,s)
+  assert(not z.duel and not zt.auto and not zt.selected)
+  assert(not S.decode(S.encode(x.settings)).ghostAutoCar)
+  x.settings.ghostAutoCar=true
+  D.choose(x,4);D.sync(x,s);assert(not zt.loaded and not zt.auto)
+  D.choose(x,3);D.sync(x,s);assert(zt.auto and zt.loaded.car=='test_a')
+  D.choose(x,5,'test_b');D.sync(x,s);assert(not zt.auto and zt.loaded.car=='test_b')
+  D.choose(x,3);D.sync(x,s)
+  local clock=lap(1,41000)
+  clock.trail=nil;clock.braking=nil
+  save(fresh,{clock});x.rec.guideRevision=1;D.sync(x,s)
+  assert(zt.loaded and not zt.loaded.trail and zt.loaded.trace)
+  D.sync(x,s);assert(zt.auto and zt.loaded.car=='test_a')
+  save(fresh,{lap(2,40000)});x.rec.guideRevision=2;D.sync(x,s)
+  assert(not zt.auto and zt.loaded.car==fresh.car and zt.loaded.ms==40000)
+  D.choose(x,1);D.sync(x,s);G.update(x,s,c);D.sync(x,s)
+  assert(zt.auto)
+  x.rec.fastPath=lap(3,39000);x.rec.fastPath.code='H';x.rec.pathVersion=1
+  G.update(x,s,c);D.sync(x,s)
+  assert(not z.duel and not zt.auto and zt.source==1)
+  G.release(x)
+end
 -- Compaction must keep a playable fastest time even after a lot of slow laps.
 local many={}
 for i=1,72 do many[i]=lap(i,35200+100*i,17+i%7) end

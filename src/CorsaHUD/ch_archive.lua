@@ -112,8 +112,11 @@ local function observe(t,r)
   end
   b=b or start(t,r)
   local diff=r.progress-(b.prev or r.progress)
+  -- Old streams had only a raw contact flag. Without the additional
+  -- classification, preserve the conservative legacy decision.
+  local impact=r.impact==1 or (r.contact or 0)>0 and r.impact~=0
   if r.valid~=1 or r.pit~=0 or r.box~=0 or b.set~=r.tyreSet or b.tyre~=r.compound or b.setup~=t.setup
-    or diff<-.018 or diff>.055 or (r.penalty or 0)>0 or (r.wheelsOut or 0)>2 or (r.contact or 0)>0
+    or diff<-.018 or diff>.055 or (r.penalty or 0)>0 or (r.wheelsOut or 0)>2 or impact
     or (r.flags==2 or r.flags==8 or r.flags==9) or (r.engineLife and r.engineLife<900)
     or (r.gearbox or 0)>.1 or max(r.damageFront or 0,r.damageRear or 0,r.damageLeft or 0,r.damageRight or 0)>8
     or (r.speed or 0)<8 or (r.trafficM and r.trafficM>=0 and r.trafficM<5) then b.invalid=true end

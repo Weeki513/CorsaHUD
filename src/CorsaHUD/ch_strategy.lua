@@ -238,7 +238,8 @@ function S.pressures(o,a,p)
     local q=o.stint and o.stint[i]
     local w=o.vehicle.wheels[i]
     local bent=(w.susp or 0)>.001
-    if same and q and q.delta and not w.blown and not bent then p.psi[i]=q.delta
+    local verified=same and Pressure.service(q,w)
+    if verified then p.psi[i]=verified.delta
     elseif same and g and w.static and w.target and (not q or not q.ready or bent) then
       local cold=Pressure.personal(g,i,Pressure.limits(o)[i],w.static,w.target)
       if cold then p.psi[i]=cold-w.static end
@@ -261,7 +262,7 @@ function S.serviceSet(o,a,p)
   local hot=false
   for i=1,4 do
     local w,q=o.vehicle.wheels[i],o.stint[i]
-    if q and q.delta and q.delta~=0 and not w.blown and (w.susp or 0)<=.001 and w.static then hot=true;break end
+    if w.static and Pressure.service(q,w) then hot=true;break end
   end
   if not hot then return 0 end
   if o.profile.type==1 then return a.current end

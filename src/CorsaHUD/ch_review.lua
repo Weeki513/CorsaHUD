@@ -5,7 +5,7 @@ local J={}
 local owner='#CorsaHUD review 1'
 local slots,limit=512,32768  -- 16 MiB maximum, excluding directory metadata
 local keys={'FL','FR','RL','RR'}
-local names='row segment stampMs lap lapMs progress sector valid prevMs prevValid speed pit box tyreSet compound compoundCode fuel tank fuelRate wearRate airC trackC grip wet engineLife gearbox damageFront damageRear damageLeft damageRight place flags penalty wheelsOut ballast restrictor tc abs bias totalLaps cars contact trafficM gas brake steer tcAction absAction'
+local names='row segment stampMs lap lapMs progress sector valid prevMs prevValid speed pit box tyreSet compound compoundCode fuel tank fuelRate wearRate airC trackC grip wet engineLife gearbox damageFront damageRear damageLeft damageRight place flags penalty wheelsOut ballast restrictor tc abs bias totalLaps cars contact trafficM gas brake steer tcAction absAction impact'
 for i=1,4 do
   for name in ('coldPSI psi targetPSI coreC insideC middleC outsideC loC hiC wear suspension'):gmatch('%S+') do
     names=names..' '..keys[i]..'_'..name

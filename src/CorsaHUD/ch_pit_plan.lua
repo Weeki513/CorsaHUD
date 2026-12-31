@@ -59,7 +59,8 @@ local function delta(t,from,j)
   return t[j]-from[j]
 end
 local function samePreset(a,b)
-  return a.preset==b.preset and (not a.x or not b.x or abs(a.x-b.x)<=1 and abs(a.y-b.y)<=2)
+  return (a.wings or 0)==(b.wings or 0) and a.aero==b.aero and a.preset==b.preset
+    and (not a.x or not b.x or abs(a.x-b.x)<=1 and abs(a.y-b.y)<=2)
 end
 -- A lost step is recoverable only if nothing except the approved row
 -- changed and any numeric progress is between the old and intended values.
@@ -67,7 +68,7 @@ end
 function M.recover(t,raw,state)
   local old=state.before
   if not old or not samePreset(old,raw) or type(raw.cursor)~='number'
-      or raw.cursor<0 or raw.cursor>9 or (state.resyncs or 0)>=4 then return false end
+      or raw.cursor<0 or raw.cursor>9+(raw.wings or 0) or (state.resyncs or 0)>=4 then return false end
   for i=1,9 do
     if raw[i]~=old[i] then
       if i==state.edit then
@@ -129,9 +130,11 @@ function M.next(t,raw,state)
   local ok,j=M.match(t,raw)
   if ok then return '',nil end
   local seq=''
-  state.before=raw;state.cursor=j;state.edit=nil;state.expected=nil
-  if raw.cursor~=j then
-    seq=string.rep(j>raw.cursor and 'D' or 'U',abs(j-raw.cursor))
+  -- raw.cursor is physical. Only the nine service rows can be edited.
+  local cursor=j>=7 and j+(raw.wings or 0) or j
+  state.before=raw;state.cursor=cursor;state.edit=nil;state.expected=nil
+  if raw.cursor~=cursor then
+    seq=string.rep(cursor>raw.cursor and 'D' or 'U',abs(cursor-raw.cursor))
   else
     local d=delta(t,raw,j)
     if not d or d==0 then return nil,'Проверь строку '..j end
@@ -152,5 +155,8 @@ function M.summary(t)
   local z={}
   for j=1,9 do z[j]=tostring(t[j] or '-') end
   return table.concat(z,'/')
+end
+function M.signature(raw)
+  return M.summary(raw)..(raw.aero and ('@'..raw.aero) or '')
 end
 return M

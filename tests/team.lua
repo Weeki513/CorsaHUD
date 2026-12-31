@@ -88,6 +88,30 @@ assert(g and g.fast and g.stable,'empty book '..out.n..' '..out.bad)
 assert(g.fast.ms==20000 and math.abs(g.stable.ms-20100)<.01 and g.fast.setup.CAMBER_LF==-13)
 assert(math.abs(g.burn-1.5)<.03)
 config.temp=50;assert(A.collect(config).n==0);config.temp=30;config.track='other';assert(A.collect(config).total==0)
+-- New captures have both a raw pulse and a classified event. An isolated
+-- underfloor signal does not disqualify a clean lap. Missing evidence,
+-- a real contact or an AC cut still exclude that lap from the archive.
+do
+  local function replay(kind,cut)
+    local t=A.new()
+    local function point(lap,i)
+      local touch=lap==1 and i==35
+      local row={row=lap*100+i,stampMs=lap*20000+i*200,segment=1,lap=lap,lapMs=i*200,progress=i*.01,
+        prevMs=20000,prevValid=1,valid=touch and cut and 0 or 1,pit=0,box=0,tyreSet=2,compound=1,compoundCode='M',
+        speed=142,contact=touch and 1 or 0,impact=kind}
+      for _,k in ipairs({'FL','FR','RL','RR'}) do
+        row[k..'_coldPSI']=16;row[k..'_psi']=25;row[k..'_coreC']=80
+      end
+      if not touch then row.impact=nil end
+      A.observe(t,row)
+    end
+    for i=0,99 do point(1,i) end
+    point(2,0);point(2,1)
+    local b=t.laps[1]
+    return b and not b.sensorOnly and b.trace
+  end
+  assert(replay(0,false) and not replay(0,true) and not replay(1,false) and not replay(nil,false))
+end
 local plan={tyre=1,fuel=3,psi={1,0,0,0},susp=true,body=1,engine=true}
 local target=assert(Plan.target(o,{tyres={{code='S',id=0},{code='M',id=1}}},plan))
 local raw={0,'NONE',17,17,17,17,'NO','NO','NO',cursor=0,preset=1}

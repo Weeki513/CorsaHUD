@@ -57,7 +57,7 @@ local function abort(o,j,why)
   end
   local message=j.edited and 'Заказ не подтверждён · R3 открыть' or 'Заказ не передан · '..why
   alert(o,j)
-  finish(o,j,'stopped',message,why)
+  finish(o,j,'stopped',message,j.readError and (why..' ['..j.readError..']') or why)
 end
 function O.cancel(o,reason)
   local j=o.order
@@ -218,7 +218,7 @@ local function step(o,j,s)
       local a=j.partial
       j.partial=nil
       if a and a.cursor==0 and j.seq==1 and not j.edited and not j.decisions.before then
-        local tag=a.preset..'/'..a.x..'/'..a.y..'/'..Planner.summary(a)
+        local tag=a.preset..'/'..a.x..'/'..a.y..'/'..Planner.signature(a)
         if tag==j.focusCandidate then
           j.focus=tag;j.retry=nil;j.batch='D'
           U.report('pit read','focus '..tostring(j.problem))
@@ -231,14 +231,19 @@ local function step(o,j,s)
       end
       U.report('pit read',j.problem)
       local code=tostring(j.problem or '')
+      j.readError=code:match('^([%w/]+)')
       return abort(o,j,code:find('^read1/') and 'Строка топлива не читается' or 'Меню не распознано')
     end
     if j.focus then
       local n=raw[1];raw[1]=nil
-      local tag=raw.preset..'/'..raw.x..'/'..raw.y..'/'..Planner.summary(raw)
+      local tag=raw.preset..'/'..raw.x..'/'..raw.y..'/'..Planner.signature(raw)
       raw[1]=n
       if raw.cursor~=1 or tag~=j.focus then return abort(o,j,'Проверь строку топлива') end
       j.focus=nil
+    end
+    if not j.layout then
+      j.layout=raw.wings or 0
+      U.report('pit form','wings='..j.layout..' '..(raw.aero or ''))
     end
     j.retry=nil;j.x=raw.x;j.y=raw.y
     if raw.extra and not j.detail then j.detail=true;U.report('pit read','signed litres + '..raw[1]) end
@@ -249,7 +254,7 @@ local function step(o,j,s)
           Planner.recover(j.source.target,raw,{before=j.original,edit=j.source.edit,expected=j.source.expected})) then
         return abort(o,j,'Настройки изменены')
       end
-      local sample=raw.preset..'/'..Planner.summary(raw)..'/'..raw.cursor
+      local sample=raw.preset..'/'..Planner.signature(raw)..'/'..raw.cursor
       if not j.ownershipTag then
         j.ownershipTag=sample;j.stage='ready';j.next=now+.075;j.deadline=now+1.2
         return
@@ -261,7 +266,7 @@ local function step(o,j,s)
     if not batch and not j.final and Planner.recover(j.target,raw,d) then
       -- The cursor or a digit may be one render behind. No new input
       -- until two independent reads acknowledge the same full state.
-      local sample=raw.preset..'/'..Planner.summary(raw)..'/'..raw.cursor
+      local sample=raw.preset..'/'..Planner.signature(raw)..'/'..raw.cursor
       if j.recheck~=sample then
         j.rechecks=(j.rechecks or 0)+1
         if j.rechecks>8 then return abort(o,j,'Меню нестабильно') end
@@ -274,14 +279,14 @@ local function step(o,j,s)
     end
     j.recheck=nil
     if not batch then
-      U.report('pit stop',tostring(errorText)..' row='..raw.cursor..' expected='..tostring(d.cursor)..' values='..Planner.summary(raw))
+      U.report('pit stop',tostring(errorText)..' row='..raw.cursor..' expected='..tostring(d.cursor)..' values='..Planner.signature(raw))
       return abort(o,j,errorText)
     end
     j.lastRead=raw
     if not j.cleanup and j.edited then o.owner={raw=raw,token=j.token,target=j.target} end
     if batch=='' then
       -- Confirm the final value a second time before displaying a receipt.
-      local last=raw.preset..'/'..Planner.summary(raw)
+      local last=raw.preset..'/'..Planner.signature(raw)
       if not j.final then
         j.final=last;j.stage='ready';j.next=now+.085;j.deadline=now+1.8;return
       end
@@ -438,7 +443,7 @@ local function service(o,j)
   elseif unobserved then finish(o,j,'nominal','Состояние в норме  ·  Ремонт не подтверждён')
   else
     local message='Выполнено  ·  '..(j.receipt or receipt(t))
-    if t[1]>0 and v.fuel then
+    if t[1]>0 and v.fuel and not t.replace and t[7]=='NO' and t[8]=='NO' and t[9]=='NO' then
       message=string.format('Выполнено  ·  +%d л  ·  в баке %.1f л',t[1],v.fuel)
     end
     finish(o,j,'verified',message)
@@ -484,7 +489,7 @@ local function inspectLane(o,s,j)
     if a~=o.laneCheck or o.order~=j or a.done or pass~=a.attempts or o.vehicle.pitBox then return end
     a.busy=nil
     if not raw then a.reason=why or 'frame';return end
-    local tag=raw.preset..'/'..Planner.summary(raw)
+    local tag=raw.preset..'/'..Planner.signature(raw)
     if tag~=a.sample then a.sample=tag;a.due=o.t+.14;a.reason='menu changing';return end
     a.done=true;a.litres=raw[1];a.warning=nil
     write(j,'lane',Planner.summary(raw))

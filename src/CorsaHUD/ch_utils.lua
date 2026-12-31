@@ -69,6 +69,15 @@ function M.identity(car)
   end
   return table.concat(values,'_')
 end
+-- Raw collisionDepth also pulses under the floor on kerbs. Keep those
+-- samples out of pressure fitting, but use the same qualification for the
+-- driving line, sectors, live archive and saved engineering stream.
+function M.impact(v)
+  if (v.gain or 0)>.001 then return true end
+  if not v.contact then return false end
+  local depth=M.num(v.contactDepth,.000001)
+  return v.contactBody or not depth or depth>.003 or false
+end
 function M.report(section,err)
   ac.log('CorsaHUD / '..section..' / '..tostring(err))
 end

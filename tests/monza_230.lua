@@ -84,7 +84,64 @@ do
   rr.psi=27.6;v.wheelsOut=4;v.outside=true;drive(1);v.outside=false;v.wheelsOut=0
   drive(28);assert(not o.stint[4].delta)
   drive(94);assert(o.stint[4].delta==-2 and o.stint.correct==8)
+  -- The chosen service must survive a transient gap in clean sampling.
+  local Pressure=require('ch_pressure')
+  local Strategy=require('ch_strategy')
+  local U=require('ch_utils')
+  assert(not U.impact{contact=true,contactDepth=.001} and U.impact{contact=true,contactDepth=.001,contactBody=true})
+  assert(U.impact{contact=true} and U.impact{contact=true,contactDepth=.004} and U.impact{gain=.5})
+  assert(o.stint.planned==8)
+  v.contact=true;v.contactDepth=.001;drive(1);v.contact=false
+  assert(not o.stint[4].delta and Pressure.service(o.stint[4],rr).delta==-2)
+  assert(o.stint.settle-o.stint.seconds<=2.51)
+  local a={current=1,tyres={{id=1,code='M'}},psi=true}
+  o.profile={type=1}
+  local p={lap=6,mode=1,body=1,psi={0,0,0,0}}
+  assert(Strategy.serviceSet(o,a,p)==0)
+  a.needsFuel=true
+  p.tyre=Strategy.serviceSet(o,a,p);Strategy.pressures(o,a,p)
+  assert(p.tyre==1 and table.concat(p.psi,'/')=='0/0/0/-2')
+  o.profile.type=3;assert(Strategy.serviceSet(o,a,p)==0)
+  o.profile.type=1
+  v.contactBody=true;v.contact=true;drive(1);v.contact=false;v.contactBody=false
+  assert(o.stint.settle-o.stint.seconds>34 and o.stint.planned==8)
+  rr.psi=26;drive(49)
+  assert(o.stint.planned==0 and not Pressure.service(o.stint[4],rr))
   v.pitLane=true;drive(1);assert(not o.stint)
+end
+do
+  -- Independent pressure scales, grid steps, weather and in-place changes.
+  local weather={roadTemperature=28,ambientTemperature=20,roadGrip=.995,rainWetness=0}
+  local v={driver=true,wheels={},speed=126,compound='X',compoundIndex=0,pressureRules={},rulesCompound=0}
+  local o={vehicle=v,track={length=2100,id='sample',layout='a'},laps={},t=0,started=true,tyreSet=3}
+  local function drive(sec)
+    for _=1,sec*5 do
+      o.t=o.t+.2;o.laps.n=math.floor(o.t/60);o.laps.p=(o.t%60)/60
+      Stint.update(o,weather)
+    end
+  end
+  for i,goal in ipairs({12,22,30,40}) do
+    v.wheels[i]={supported=true,band={lo=58,hi=85},target=goal,psi=goal,core=74,static=goal-4}
+    v.pressureRules[i]={min=4,max=50,step=i==3 and 2 or 1}
+  end
+  local w=v.wheels[3]
+  w.psi=28.4
+  local function qualify()
+    drive(160)
+    assert(o.stint.planned==4 and o.stint[3].plan.delta==2)
+  end
+  local function cleared()
+    drive(1);assert(o.stint.planned==0 and not o.stint[3].plan)
+  end
+  qualify();weather.roadTemperature=29;drive(1);assert(o.stint.planned==4)
+  weather.roadTemperature=34;cleared()
+  qualify();o.track.layout='b';cleared()
+  qualify();o.tyreSet=4;cleared()
+  qualify();w.static=28;cleared()
+  qualify();w.core=90;cleared();w.core=74
+  qualify();w.susp=.5;cleared();w.susp=0
+  qualify();w.supported=false;cleared();w.supported=true
+  qualify();v.wheelsOut=3;v.outside=true;drive(62);cleared()
 end
 do
   local env={tyre=1,code='M',road=34,air=24,wet=0,grip=1}

@@ -5,10 +5,33 @@ local U=require('ch_utils')
 local Pressure=require('ch_pressure')
 local S={}
 local abs,max,min=math.abs,math.max,math.min
-local function new(v,o)
-  local t={set=o.tyreSet,id=v.compoundIndex,seconds=0,metres=0,ready=0,cold=0,hot=0,correct=0,
+-- Keep evidence local to a stint, its geometry and its weather regime.
+-- Track resets also discard the stint in ch_state.
+local function changed(t,v,o,s)
+  if not t or t.set~=o.tyreSet or t.id~=v.compoundIndex or t.code~=v.compound or t.track~=o.track then return true end
+  local track=o.track
+  if track and (t.trackID~=track.id or t.layout~=track.layout or t.length~=track.length) then return true end
+  if s then
+    local wet=s.rainWetness
+    if t.temp and s.roadTemperature and abs(t.temp-s.roadTemperature)>4
+        or t.air and s.ambientTemperature and abs(t.air-s.ambientTemperature)>5
+        or t.wet and wet and (abs(t.wet-wet)>.1 or (t.wet>.12)~=(wet>.12))
+        or t.grip and s.roadGrip and abs(t.grip-s.roadGrip)>.02 then return true end
+  end
+  for i=1,4 do
+    local w=v.wheels[i]
+    if t.base[i]~=w.static or t.goal[i]~=w.target then return true end
+  end
+end
+local function new(v,o,s)
+  local t={set=o.tyreSet,id=v.compoundIndex,code=v.compound,track=o.track,base={},goal={},seconds=0,metres=0,ready=0,cold=0,hot=0,correct=0,
     last=o.t,mask=0,low=0,high=0,revision=0,start=o.t,grids=Pressure.limits(o)}
-  for i=1,4 do t[i]={phase='warmup',clock=0,n=0,s1=0,s2=0,hot={},temp={},span=0} end
+  if o.track then t.trackID=o.track.id;t.layout=o.track.layout;t.length=o.track.length end
+  if s then t.temp=s.roadTemperature;t.air=s.ambientTemperature;t.wet=s.rainWetness;t.grip=s.roadGrip end
+  for i=1,4 do
+    t.base[i]=v.wheels[i].static;t.goal[i]=v.wheels[i].target
+    t[i]={phase='warmup',clock=0,n=0,s1=0,s2=0,hot={},temp={},span=0}
+  end
   return t
 end
 -- A worn or bent corner can heat the tyre out of proportion to the
@@ -50,16 +73,19 @@ end
 -- One rolling lap split into twenty equal distances. This stabilizes advice
 -- even for a whole axle that never enters the published temperature window.
 local function distance(q,w,t,step,clean)
-  if not step or not w.core or not w.psi or not w.band or w.blown then q.bins=nil;return end
+  if not step or not w.supported or not w.core or not w.psi or not w.band or w.blown then q.bins=nil;return end
   local a=q.bins
   if not a then
     a={p={},t={},next=t.metres+step,n=0,partP=0,partT=0,k=0}
     q.bins=a
   end
+  a.seen=(a.seen or 0)+1
   if clean then a.partP=a.partP+w.psi;a.partT=a.partT+w.core;a.k=a.k+1 end
   if t.metres<a.next then return end
   local at=a.n%20+1
-  a.p[at]=a.k>0 and a.partP/a.k or nil;a.t[at]=a.k>0 and a.partT/a.k or nil
+  local enough=a.k>=.5*a.seen
+  a.seen=0
+  a.p[at]=enough and a.partP/a.k or nil;a.t[at]=enough and a.partT/a.k or nil
   a.n=a.n+1;a.next=a.next+step;a.partP=0;a.partT=0;a.k=0
   if a.n<20 then return end
   local p0,p1,t0,t1,n0,n1=0,0,0,0,0,0
@@ -84,7 +110,7 @@ local function repeated(q,w,l,speed,dt,clean,side,band)
   local a=q.proof
   if not a or order<a.order or order>a.order+1 then
     a={last={},votes={},order=order,sec=0,psi=0,core=0,speed=0}
-    q.proof=a;q.confirmed=nil
+    q.proof=a;q.confirmed=nil;q.plan=nil
   end
   if order~=a.order then
     local index=a.order%16
@@ -113,16 +139,45 @@ local function repeated(q,w,l,speed,dt,clean,side,band)
   end
   if not clean then
     a.skip=true
-    return q.delta and q.confirmed==side
+    return false
   end
   a.sec=a.sec+dt;a.psi=a.psi+dt*w.psi;a.core=a.core+dt*w.core;a.speed=a.speed+dt*speed
   return side~=0 and q.confirmed==side
+end
+-- Advice for the current instant can disappear at a cut, crest or impact.
+-- A previously confirmed setup is still useful for an already planned stop.
+-- Revoke on recovery, contrary evidence, stale distance or an invalid tyre.
+local function remember(t,q,w,l,dt,grid)
+  local a=q.plan
+  local progress=l and l.n and l.p and l.n+l.p
+  if not progress or not w.static or not w.target or not w.psi or not w.core or not w.band or not w.supported
+      or not Pressure.onGrid(grid,w.static) or w.blown or w.core>w.band.hi or q.phase=='hot' then q.plan=nil;return end
+  if a then
+    local age=progress-a.at
+    if age<-.01 or age>1 or t.seconds-a.time>240 or a.base~=w.static or a.target~=w.target
+       or q.confirmed and q.confirmed~=-a.sign then q.plan=nil;a=nil end
+  end
+  if a and q.clean then
+    local diff=(w.target-w.psi)*a.sign
+    a.recovery=diff<a.margin and (a.recovery or 0)+dt or 0
+    if a.recovery>=12 then q.plan=nil;a=nil end
+  end
+  if q.clean and q.delta and q.confirmed and q.ready and q.proof and
+      (q.byLap or q.stable) and (w.target-w.psi)*q.delta>0 then
+    local sign=q.delta>0 and 1 or -1
+    local margin=max(.1,abs(q.predicted-q.measured)/abs(q.delta)*grid.step*.35)
+    if (w.target-w.psi)*sign>=margin then
+      a=a or {};q.plan=a
+      a.at=progress;a.time=t.seconds;a.base=w.static;a.target=w.target;a.sign=sign;a.margin=margin;a.recovery=0
+      a.delta=q.delta;a.measured=q.measured;a.error=q.error;a.predicted=q.predicted;a.learned=q.learned
+    end
+  end
 end
 local function qualify(t,q,w,i,hotCount,g,l,speed,dt)
   local lap=q.bins and q.bins.ready and t.seconds>=90
   local temp=lap and q.bins.core or q.core
   local pressure=lap and q.bins.psi or q.psi
-  local valid=(lap or q.stable) and t.seconds>=60 and t.metres>=1000 and w.band and w.core and w.psi and not w.blown
+  local valid=w.supported and (lap or q.stable) and t.seconds>=60 and t.metres>=1000 and w.band and w.core and w.psi and not w.blown
   local cold=valid and temp<w.band.lo
   -- One wheel can stay persistently cold. Never treat a whole fresh set
   -- below the band as four underinflated tyres.
@@ -172,12 +227,14 @@ local function qualify(t,q,w,i,hotCount,g,l,speed,dt)
       end
     end
   end
+  remember(t,q,w,l,dt,grid)
+  if q.plan then t.planned=t.planned+mask end
 end
-function S.update(o)
+function S.update(o,s)
   local v=o.vehicle
   local t=o.stint
   if not o.started or o.finished or not v.driver or v.pitBox or v.pitLane then o.stint=nil;return end
-  if not t or t.set~=o.tyreSet or t.id~=v.compoundIndex then t=new(v,o);o.stint=t end
+  if changed(t,v,o,s) then t=new(v,o,s);o.stint=t end
   local dt=U.clamp(o.t-t.last,0,.4)
   t.last=o.t
   local speed=v.speed or 0
@@ -199,8 +256,12 @@ function S.update(o)
   end
   t.stopped=nil
   t.seconds=t.seconds+dt;t.metres=t.metres+speed*dt/3.6
-  if v.contact or (v.wheelsOut or 0)>=3 or abs(v.slip or 0)>10 then
+  if U.impact(v) or (v.wheelsOut or 0)>=3 or abs(v.slip or 0)>10 then
     t.settle=t.seconds+35
+  elseif v.contact then
+    -- collisionDepth includes momentary kerb and floor contacts. Exclude
+    -- this local sample; reserve the long cooldown for actual instability.
+    t.settle=max(t.settle or 0,t.seconds+2.5)
   end
   local hotCount=0
   local step=o.track and o.track.length and o.track.length>300 and o.track.length/20 or nil
@@ -213,15 +274,15 @@ function S.update(o)
       q.clean=clean
       if clean or w.blown or not w.supported then sample(q,w,dt) end
       distance(q,w,t,step,clean)
-      if q.stable and w.band and q.core and q.core>=w.band.lo then hotCount=hotCount+1 end
+      if w.supported and q.stable and w.band and q.core and q.core>=w.band.lo then hotCount=hotCount+1 end
     end
   end
-  t.ready=0;t.hot=0;t.cold=0;t.correct=0;t.low=0;t.high=0
+  t.ready=0;t.hot=0;t.cold=0;t.correct=0;t.planned=0;t.low=0;t.high=0
   local g=B.current(o)
   for i=1,4 do
     if not damaged(v.wheels[i]) then qualify(t,t[i],v.wheels[i],i,hotCount,g,o.laps,speed,dt) end
   end
-  local key=t.low+t.high*16+t.cold*256+t.hot*4096
+  local key=t.low+t.high*16+t.cold*256+t.hot*4096+t.planned*65536
   for i=1,4 do key=key*11+(t[i].delta or 0)+5 end
   if key~=t.mask then t.mask=key;t.revision=t.revision+1 end
 end

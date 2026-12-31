@@ -118,7 +118,7 @@ local function training(l,c,v,s)
   local run=l.sectorRun
   local interrupted=l.crossed or not l.begin or not l.driver or l.visited or not s.isSessionStarted
     or not sec or not p or not ms or not pt or not pm or ms<pm or ms-pm>400
-    or p<pt-.0005 or p-pt>.045 or v.contact or (c.wheelsOutside or 0)>(num(s.allowedTyresOut,0,3) or 2)
+    or p<pt-.0005 or p-pt>.045 or U.impact(v) or (c.wheelsOutside or 0)>(num(s.allowedTyresOut,0,3) or 2)
     or not l.wasCut or not l.cut or (l.cuts and cuts>l.cuts)
   l.deltaSector=nil;l.wasCut=l.cut;l.cuts=cuts
   l.trainSector=sec;l.trainP=p;l.trainMs=ms

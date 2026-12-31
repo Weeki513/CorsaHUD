@@ -111,6 +111,7 @@ local function contacts(v,c,s,t)
   local active=depth~=nil
   local fresh=active and (not v.lastHit or other~=v.lastWith)
   v.hitEvent=fresh
+  if not active or fresh then v.contactBody=false end
   v.contact=active
   v.contactDepth=depth
   v.hx,v.hz=nil,nil
@@ -137,6 +138,7 @@ local function contacts(v,c,s,t)
           local body=foot and num(p.y) and p.y-foot>.16 and max(abs(x),abs(z))>.68
           if body or h.damage then h.kind='track' end
         end
+        v.contactBody=h.kind~=nil
         v.hits[v.hitIndex]=h
         v.nextContact=t+0.14
       end
@@ -147,6 +149,7 @@ local function contacts(v,c,s,t)
     last.damage=true
     if last.with==0 then last.kind='track' end
   end
+  if active and (gain>.001 or other and other>0) then v.contactBody=true end
   v.lastHit=active;v.lastWith=other
 end
 function V.update(v,c,s,profile,t,slow)

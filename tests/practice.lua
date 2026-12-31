@@ -119,6 +119,12 @@ do
   G.update(o,game,{});assert(not g.shown)
   a.pitLane=false;q.ms=45000
   G.update(o,game,{});assert(g.shown and g.prev==6300)
+  q.n=0;q.begin=false;q.visited=false;q.resumed=false;a.speed=28
+  G.update(o,game,{});assert(not g.shown)
+  a.speed=72
+  G.update(o,game,{});assert(g.shown and g.prev==6300 and not q.begin and not q.duel)
+  cfg.ghostMode=1;G.update(o,game,{});assert(not g.shown)
+  cfg.ghostMode=2;q.begin=true
   o.rec=saved;q.n=5;q.visited=false;q.ms=6400
   G.update(o,game,{});assert(g.shown and g.ref==soft and not g.other)
   q.personal={tyre=0,code='S',ms=17000,trace={8500,17000},trail='broken'}

@@ -46,7 +46,7 @@ def previous(dest):
 
 
 def signature(s, parts, hist, stops, receipts):
-    state = hashlib.sha256(encode([FORMAT,s,hist,stops,receipts]).encode())
+    state = hashlib.sha256(encode([FORMAT,"impact-v1",s,hist,stops,receipts]).encode())
     for k,(path,hdr) in sorted(parts.items()):
         attr=path.stat()
         state.update(encode([k,hdr,attr.st_size,attr.st_mtime_ns]).encode())

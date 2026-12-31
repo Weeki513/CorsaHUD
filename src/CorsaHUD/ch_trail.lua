@@ -1,6 +1,7 @@
 -- Time-sampled driver path. Only a qualified clean lap can retain one.
 -- Coordinates stay local to AC, in centimetres. A second difference keeps
 -- straight sections cheap and avoids changing the existing CHUD schema.
+local U=require('ch_utils')
 local M={}
 local floor,abs,min,max=math.floor,math.abs,math.min,math.max
 local function round(n) return floor(n*100+.5) end
@@ -106,7 +107,7 @@ local function visual(r,l)
 end
 local function blocked(a,v,c,o,s)
   if v.compoundIndex~=a.tyre or v.compound~=a.code or a.set~=o.tyreSet or v.pitLane or v.pitBox
-      or (v.speed or 0)<8 or (v.gain or 0)>.001 or v.contact and (not v.contactDepth or v.contactDepth>.003)
+      or (v.speed or 0)<8 or U.impact(v)
       or (c.wheelsOutside or 0)>2 or (v.penalty or 0)>0 or (v.engine or 1000)<900 or (v.gearbox or 0)>.1
       or v.raceFlag==2 or v.raceFlag==8 or v.raceFlag==9 or s.carsCount~=1 then return true end
   for i=1,4 do

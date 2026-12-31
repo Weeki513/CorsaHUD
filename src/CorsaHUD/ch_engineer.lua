@@ -80,7 +80,7 @@ local function status(o,a)
   local wear=rem and life and life<rem
   local engine=q and q.engine==1
   local gearbox=q and q.gear==1
-  local psi=o.stint and o.stint.correct>0
+  local psi=o.stint and (o.stint.correct>0 or (o.stint.planned or 0)>0)
   local wet=a.weather and a.weather~=a.current
   local due=l.plan and l.plan==l.lap and l.plan>0
   -- Report major changes immediately via Notices, even if it is better to
@@ -159,7 +159,8 @@ local function proposal(o,a,mode)
   if p.tyre==a.current and o.stint then
     local miss=0
     for i=1,4 do
-      local q,w=o.stint[i],v.wheels[i]
+      local w=v.wheels[i]
+      local q=Pressure.service(o.stint[i],w)
       if q and q.delta and q.measured and q.error and w.target and w.static and abs(q.error)>miss then
         miss=abs(q.error)
         p.pressureNote=string.format('%s  %.1f из %g PSI  ·  до цели %+.1f  ·  старт %g → %g',corners[i],q.measured,w.target,-q.error,w.static,w.static+q.delta)
@@ -352,7 +353,8 @@ function E.value(a,i)
   if i<=8 then
     if p.tyre==0 then
       local q=a.stint and a.stint[i-4]
-      return q and q.delta and string.format('При смене %+d',q.delta) or '—'
+      local delta=q and (q.delta or q.plan and q.plan.delta)
+      return delta and string.format('При смене %+d',delta) or '—'
     end
     local n=p.psi[i-4]
     return n==0 and 'Без изменений' or string.format('%+d',n)
@@ -392,7 +394,8 @@ function E.caution(o,a)
   if a.empty and a.screen=='edit' then return 'Выбери литры ← → или работы  ·  Заказ не менялся' end
   if a.screen=='edit' and a.cursor>=5 and a.cursor<=8 then
     local i=a.cursor-4
-    local q,w=o.stint and o.stint[i],o.vehicle.wheels[i]
+    local w=o.vehicle.wheels[i]
+    local q=Pressure.service(o.stint and o.stint[i],w)
     if q and q.delta and q.measured and w.target and w.static and (p.tyre==0 or p.tyre==a.current) then
       local nextCold=w.static+(p.tyre==0 and q.delta or p.psi[i])
       return string.format('%s  %.1f из %g PSI  ·  %s %g → %g',corners[i],q.measured,w.target,p.tyre==0 and 'при смене' or 'старт',w.static,nextCold)

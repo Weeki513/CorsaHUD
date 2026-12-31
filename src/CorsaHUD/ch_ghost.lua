@@ -227,7 +227,8 @@ local function place(g,l,v,ms,alpha)
   local distance=dx*dx+dz*dz
   g.rear=v.lookX and v.lookZ and dx*v.lookX+dz*v.lookZ<0 or false
   local safe=max(1.7,(v.length or 4.5)*.93)
-  if distance<safe*safe or distance>250*250 then return false end
+  g.far=distance>250*250;g.close=distance<safe*safe
+  if g.close or g.far then return false end
   alpha=alpha*smooth((sqrt(distance)-safe)/max(1.2,safe*.45))*smooth((250-sqrt(distance))/35)
   if alpha<.001 then return false end
   local span=a.stepMs>50 and 105 or 68
@@ -287,6 +288,11 @@ function M.update(o,s,c)
   if not d and book and book.loading then
     g.status='Ищу лучший круг…';g.badge='Призрак · поиск';visible(g,false);return
   end
+  -- Keep checking the cached same-car match while an automatic stand-in
+  -- is running. A newly recorded local line takes priority on the next tick.
+  if o.duel and o.duel.source==1 then
+    o.duel.noLocal=not (book and book.loading) and not match(o,g)
+  end
   local b
   if d then
     b=selected
@@ -326,7 +332,7 @@ function M.update(o,s,c)
       g.label=b.tag
       g.detail=d.selected.title..'  ·  '..U.time(b.ms)
     end
-    g.behind=other and g.label or 'Призрак сзади'
+    g.behind=d and other and U.short(g.label,11)..' сзади' or other and g.label or 'Призрак сзади'
     U.report('guide',(other and 'fallback ' or b.visual and 'session ' or 'line ')..U.time(b.ms)..' / '..code..
       ' on '..tostring(v.compound)..' / '..g.line.n..(g.line.ground and ' XZ' or ' XYZ')..' / brake edges='..(g.events and #g.events or '-'))
   end
@@ -338,11 +344,15 @@ function M.update(o,s,c)
   end
   if not g.ready then g.badge='Загрузка модели';return end
   g.status=g.marker and (g.detail..'  ·  маркер без кузова') or g.detail
-  local out=l.visited and (o.settings.ghostMode or 2)~=1 and l.begin
+  -- The first practice lap has no witnessed timing line. It may guide
+  -- visually on rejoining, but can never create a timed lap or a PR.
+  local untimed=not (l.begin or l.resumed)
+  local out=(o.settings.ghostMode or 2)~=1 and (l.visited or untimed and l.n==0) or false
   if l.resumed and g.lap==l.n and g.segment~=l.segment then g.segment=l.segment end
-  if not o.started or not l.hasLine or not (l.begin or l.resumed) or l.visited and not out or v.pitLane or v.pitBox
+  if not o.started or not l.hasLine or (untimed or l.visited) and not out or v.pitLane or v.pitBox
       or not l.p or not l.ms or not v.speed or v.speed<(out and 35 or 5) or (s.focusedCar and s.focusedCar~=0) then
-    g.badge=(v.pitLane or v.pitBox) and 'Призрак · пит' or 'Призрак · старт'
+    g.badge=(v.pitLane or v.pitBox) and 'Призрак · пит'
+      or out and 'От 35 км/ч' or untimed and 'С линии старта' or 'Призрак · старт'
     if v.pitLane or v.pitBox then g.mode=nil end
     visible(g,false);return
   end
@@ -352,31 +362,49 @@ function M.update(o,s,c)
   local on=alpha>.001 and place(g,l,v,at,alpha)
   visible(g,on)
   if at>g.line.last then g.badge='Уже на финише'
-  elseif abs(at-ref)<100 then g.badge='Рядом · скрыт'
+  elseif abs(at-ref)<100 or alpha>.001 and g.close then g.badge='Рядом · скрыт'
+  elseif alpha>.001 and g.far then g.badge=at<ref and 'Сзади >250 м' or 'Впереди >250 м'
   elseif at<ref then g.badge=g.behind
   else g.badge=g.label end
 end
--- Use screen-space lines only if the selected model has no lightweight
--- geometry. Project the actual recorded position and heading, never snap
--- to the track centre. This symbol is not a physical vehicle.
+-- A flat arrow viewed from the cockpit collapses to a single horizontal
+-- stroke. Project a raised outline at the recorded position, with depth,
+-- a roof, rear corners and two separate brake strips. No imported mesh.
 function M.marker(o)
   local g=o.guide
   if not g or not g.shown or not g.marker or not ui.projectPoint then return end
-  local function point(along,side)
-    local q,d,p=g.point,g.look,g.pos
-    q.x=p.x+along*d.x+side*d.z;q.y=p.y+.45+along*d.y;q.z=p.z+along*d.z-side*d.x
+  local q,d,p,u=g.point,g.look,g.pos,g.up
+  local own=o.profile and o.profile.id==g.modelID and o.vehicle
+  local span=own and min(1.28,max(.6,(own.width or 1.9)*.5)) or .95
+  local half=own and min(2.7,max(1,(own.length or 4.5)*.46)) or 2
+  local function point(along,side,height)
+    along=along*half;side=side*span
+    q.x=p.x+along*d.x+side*d.z+height*u.x
+    q.y=p.y+along*d.y+height*u.y
+    q.z=p.z+along*d.z-side*d.x+height*u.z
     local a=ui.projectPoint(q)
     if a and U.valid(a.x) and U.valid(a.y) then return a end
   end
-  local a,b,c=point(-1,.95),point(1.9,0),point(-1,-.95)
-  local m=point(-.4,0)
-  if not a or not b or not c or not m then return end
-  local size=sqrt((c.x-a.x)^2+(c.y-a.y)^2)
-  local width=max(1.5,min(size*.055,4.5))
-  local alpha=min(.94,(g.glow or 0)*4.5)
-  local line=rgbm(.52,.89,1,alpha)
-  local tail=g.brake and rgbm(1,.09,.04,min(1,alpha*2)) or line
-  ui.drawLine(a,b,line,width);ui.drawLine(b,c,line,width)
-  ui.drawLine(a,m,tail,width*1.4);ui.drawLine(m,c,tail,width*1.4)
+  local a,b=point(-.8,-1,.12),point(-.8,1,.12)
+  if not a or not b then return end
+  local size=sqrt((b.x-a.x)^2+(b.y-a.y)^2)
+  local width=max(1.2,min(size*.032,3.5))
+  local alpha=min(.88,(g.glow or 0)*5.5)
+  local line=rgbm(.53,.91,1,alpha)
+  local tail=g.brake and rgbm(1,.075,.035,min(1,alpha*2.6)) or rgbm(.65,.94,1,alpha)
+  local l,r=point(-.8,-1,.59),point(-.8,1,.59)
+  local c,e=point(-.8,-.52,.59),point(-.8,.52,.59)
+  if not l or not r or not c or not e then return end
+  if size>=13 then
+    local f,h=point(-.12,-.44,1.04),point(-.12,.44,1.04)
+    local i,j=point(.87,-.75,.33),point(.87,.75,.33)
+    if not f or not h or not i or not j then return end
+    local edge=rgbm(.24,.78,1,alpha*.72)
+    ui.drawLine(l,i,edge,width);ui.drawLine(i,j,edge,width);ui.drawLine(j,r,edge,width)
+    ui.drawLine(c,f,line,width);ui.drawLine(f,h,line,width);ui.drawLine(h,e,line,width)
+    ui.drawLine(c,e,edge,width)
+  end
+  ui.drawLine(a,l,line,width);ui.drawLine(b,r,line,width);ui.drawLine(a,b,line,width)
+  ui.drawLine(l,c,tail,width*1.9);ui.drawLine(r,e,tail,width*1.9)
 end
 return M

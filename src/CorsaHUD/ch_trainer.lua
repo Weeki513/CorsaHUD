@@ -137,7 +137,7 @@ local function complete(o,t,r,ms)
 end
 local function blocked(o,s,c)
   local v,q=o.vehicle,o.damage
-  if v.contact or v.hitEvent or (v.gain or 0)>.001 or v.pitLane or v.pitBox or (v.penaltyWarn and o.profile.type~=1)
+  if U.impact(v) or v.pitLane or v.pitBox or (v.penaltyWarn and o.profile.type~=1)
     or q and ((q.bm or 0)>0 or (q.sm or 0)>0 or (q.engine or 0)>0 or (q.gear or 0)>0) then return true end
   for i=1,4 do
     local w=v.wheels[i]

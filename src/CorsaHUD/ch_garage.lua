@@ -220,7 +220,10 @@ local function details(o)
     local q=t and t[i];local w=o.vehicle.wheels[i]
     local summary=q and q.phase and phases[q.phase] or '—'
     ui.text(names[i]..'   '..summary..'   ·   '..value(w.psi,'%.1f')..' / '..value(w.target)..' PSI')
-    if q and q.delta and q.measured and w.target and w.static then
+    local advice=Pressure.service(q,w)
+    if advice and advice.delta and advice.measured and w.target and w.static then
+      if advice~=q then ui.textWrapped('   Для следующей смены · по стабильным участкам') end
+      local q=advice
       local grid=t.grids and t.grids[i]
       ui.textWrapped(fmt('   Среднее %.1f  ·  до цели %+.1f PSI',q.measured,w.target-q.measured))
       ui.textWrapped(fmt('   Старт %g → %g  ·  шаг %g  ·  прогноз %.1f PSI',w.static,w.static+q.delta,grid and grid.step or 1,q.predicted))

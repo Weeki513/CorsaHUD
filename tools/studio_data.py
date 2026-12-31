@@ -33,7 +33,7 @@ ENGINEERING = ('time lap m speed fuel place set code pit flags penalty '
 NEEDED = set(('row segment stampMs lap lapMs progress speed gear rpm gas brake steer bias drs charge '
               'fuel compound valid pit previousMs previousValid sector tc abs hit gain posX posZ '
               'box tyreSet compoundCode prevMs prevValid place flags penalty wheelsOut lapCutsCount totalLaps cars '
-              'contact trafficM tcAction absAction waterC oilC').split()) | set(ENV.values()) | set(DAMAGE)
+              'contact impact trafficM tcAction absAction waterC oilC').split()) | set(ENV.values()) | set(DAMAGE)
 NEEDED.update(w+'_'+field for w in WHEELS for field in
               'coldPSI psi targetPSI coreC insideC middleC outsideC loC hiC wear blown'.split())
 
@@ -240,6 +240,20 @@ def chunk(f, expected):
     return rows, notes
 
 
+def recorded_impact(row, driver):
+    # Keep the raw contact for the timeline. Old compact records can only
+    # distinguish a very shallow solo contact with an exact driver sample.
+    if row.get('impact') in (0, 1):
+        return bool(row['impact'])
+    if not row.get('contact'):
+        return False
+    if not driver or row.get('cars') != 1 or any(
+            row.get(k) is None or row[k] != driver.get(k)
+            for k in ('segment', 'lap', 'stampMs', 'row')):
+        return True
+    return not (0 < (driver.get('hit') or 0) <= .003 and driver.get('gain') == 0)
+
+
 def read(files, stats):
     drive, extended, compact, notes = {}, {}, {}, []
     dest = {'.tsv':drive, '.ch2':extended, '.rev':compact}
@@ -259,6 +273,7 @@ def read(files, stats):
         if 'lapCutsCount' in r:
             extended[i]['lapCutsCount'] = r['lapCutsCount']
     for i, r in extended.items():
+        r['impact'] = recorded_impact(r, drive.get(i))
         if i not in drive:
             fallback = r.copy()
             fallback.update(abs=r.get('absAction'),tc=r.get('tcAction'),fallback=True)
@@ -500,7 +515,7 @@ def lap(s, rows, ext, after):
     wheel_values(b,ext)
     b['setup'] = setup_id(s, ext[0].get('setup') if ext else None, b)
     b['traffic'] = any(0<=x.get('trafficM',1e5)<5 for x in ext)
-    b['compromised'] = any((x.get('contact') or 0)>0 or x.get('flags') in (2,8,9)
+    b['compromised'] = any(x.get('impact', x.get('contact')) or x.get('flags') in (2,8,9)
                            or (x.get('engineLife',1000)<900) or (x.get('gearbox') or 0)>.1
                            or any(x.get(k,0)>8 for k in BODY) or x.get('speed',100)<8 for x in ext)
     return b

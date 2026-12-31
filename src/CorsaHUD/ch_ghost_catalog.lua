@@ -73,7 +73,7 @@ local function add(wins,c,q,b,kind,file,run,model)
   local meta={car=id,src=run,segment=b.segment,lap=b.lap+1,ms=b.ms,code=b.code,tyre=b.tyre,
     kind=kind,file=file,temp=U.num(b.temp),air=U.num(b.air),wet=U.num(b.wet),grip=U.num(b.grip),
     fuel=U.num(b.fuel),geometry=type(b.trail)=='string',timed=b.trace~=nil or kind=='old',
-    title=model and model.title or nil}
+    title=model and model.title or nil,high=model and model.high,low=model and model.low}
   if Profile.newer(meta,wins.cars[id]) then wins.cars[id]=meta end
   if build and Profile.newer(meta,wins.setups[build]) then wins.setups[build]=meta end
 end
@@ -132,9 +132,46 @@ local function series(c,key,wins)
   end
   return data,q
 end
+-- Only ever use a validated same-folder, low-detail model. Locally
+-- installed cars with no LOD can still be followed by their position.
+local function model(c,id,d)
+  if not c.models or not Profile.car(id) then return end
+  local dir=c.models..'/'..id
+  if not io.dirExists(dir) then return end
+  if d and Profile.file(d.high) and Profile.file(d.low) and d.high:lower()~=d.low:lower()
+     and io.fileExists(dir..'/'..d.high) and io.fileExists(dir..'/'..d.low) then return d.high,d.low end
+  local map={}
+  io.scanDir(dir,'*.kn5',function(k,a)
+    if not a.isDirectory and Profile.file(k) then map[k:lower()]=k end
+  end)
+  -- Some folders include a vendor prefix which is absent from the
+  -- model stem. Only pair files with the same exact, recognised stem.
+  local base=id:lower()
+  local bare=base:gsub('^ks_','')
+  for _,suffix in ipairs({'c','2','b','1','d','3'}) do
+    for k,name in pairs(map) do
+      local prefix=k:match('^(.-)lod_?'..suffix..'%.kn5$')
+      if prefix then
+        local stem=prefix:gsub('[_%- ]+$','')
+        if stem==base or stem==bare then
+          local high=map[prefix..'loda.kn5'] or map[prefix..'lod_a.kn5'] or map[prefix..'lod0.kn5']
+            or map[prefix..'lod_0.kn5'] or map[stem..'.kn5']
+          if high then return high,name end
+        end
+      end
+    end
+  end
+end
 local function compact(c,w)
   local result={cars={},setups={}}
   for id,l in pairs(w.cars) do
+    -- Rank automatic stand-ins by whether a lightweight body exists.
+    -- Check once per winning car, off the render thread. No model load.
+    if l.geometry and id~=c.car and c.models then
+      local ok,high,low=pcall(model,c,id,l)
+      l.hasModel=ok and high~=nil and low~=nil
+    end
+    l.high=nil;l.low=nil
     l.title=title(c,id,l.title)
     result.cars[#result.cars+1]=l
   end
@@ -177,36 +214,6 @@ function M.index(c)
     end
   end
   return {fresh=compact(c,fresh),old=not c.recent and compact(c,old) or nil,errors=errors}
-end
--- Only ever use a validated same-folder, low-detail model. Locally
--- installed cars with no LOD can still be followed by their position.
-local function model(c,id,d)
-  if not c.models or not Profile.car(id) then return end
-  local dir=c.models..'/'..id
-  if not io.dirExists(dir) then return end
-  if d and Profile.file(d.high) and Profile.file(d.low) and d.high:lower()~=d.low:lower()
-     and io.fileExists(dir..'/'..d.high) and io.fileExists(dir..'/'..d.low) then return d.high,d.low end
-  local map={}
-  io.scanDir(dir,'*.kn5',function(k,a)
-    if not a.isDirectory and Profile.file(k) then map[k:lower()]=k end
-  end)
-  -- Some folders include a vendor prefix which is absent from the
-  -- model stem. Only pair files with the same exact, recognised stem.
-  local base=id:lower()
-  local bare=base:gsub('^ks_','')
-  for _,suffix in ipairs({'c','2','b','1','d','3'}) do
-    for k,name in pairs(map) do
-      local prefix=k:match('^(.-)lod_?'..suffix..'%.kn5$')
-      if prefix then
-        local stem=prefix:gsub('[_%- ]+$','')
-        if stem==base or stem==bare then
-          local high=map[prefix..'loda.kn5'] or map[prefix..'lod_a.kn5'] or map[prefix..'lod0.kn5']
-            or map[prefix..'lod_0.kn5'] or map[stem..'.kn5']
-          if high then return high,name end
-        end
-      end
-    end
-  end
 end
 function M.load(c)
   local pick=c.pick

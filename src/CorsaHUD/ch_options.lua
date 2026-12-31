@@ -157,7 +157,7 @@ local function chooseCar(o,d)
     if not d.scanning and not d.indexError then ui.textWrapped('Сохрани здесь чистый круг на другой машине. Она появится в списке.') end
     return
   end
-  local b=d.byCar[d.id]
+  local b=d.auto and d.selected or d.byCar[d.id]
   combo('ghostCar',b and entry(b) or 'Выбери соперника',function()
     local count=0
     if #d.others>5 then
@@ -168,7 +168,7 @@ local function chooseCar(o,d)
     for _,candidate in ipairs(d.others) do
       if text=='' or candidate.title:lower():find(text,1,true) or candidate.car:lower():find(text,1,true) then
         count=count+1
-        if ui.selectable(entry(candidate)..'##pick'..candidate.car,candidate.car==d.id) then
+        if ui.selectable(entry(candidate)..'##pick'..candidate.car,candidate==b) then
           Duel.choose(o,5,candidate.car)
         end
       end
@@ -177,7 +177,7 @@ local function chooseCar(o,d)
   end)
 end
 local function target(o,d)
-  if d.source==1 then
+  if d.source==1 and not d.auto then
     ui.textWrapped(o.guide and o.guide.status or 'Подбираю запись для текущих шин.')
     return
   end
@@ -189,7 +189,7 @@ local function target(o,d)
     end
     return
   end
-  if d.source~=5 then ui.textWrapped(entry(b)) end
+  if d.source~=5 and not d.auto then ui.textWrapped(entry(b)) end
   local line={}
   if b.temp then line[#line+1]='Асфальт '..U.round(b.temp)..' °C' end
   if b.wet then line[#line+1]=b.wet>.12 and 'мокро' or 'сухо' end
@@ -230,6 +230,13 @@ local function ghost(o)
   end)
   if d.source==5 then chooseCar(o,d) end
   if d.source~=5 or #d.others>0 then ui.textWrapped(Duel.help[d.source]) end
+  if d.source==1 or d.source==3 then
+    toggle(cfg,'ghostAutoCar','Если нет своего — взять другую машину')
+    if cfg.ghostAutoCar and d.auto and d.selected then
+      ui.textWrapped('Своей траектории пока нет. Выбери соперника в списке, чтобы закрепить его.')
+      chooseCar(o,d)
+    end
+  end
   if d.scanning then ui.text('Читаю записи трассы…')
   else
     target(o,d)

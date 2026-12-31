@@ -198,7 +198,7 @@ function M.update(o,s)
   local tEngineer=os.preciseClock()
   if timeOk and o.settings.engineer then
     if slow or o.laps.crossed then protect(o,'forecast',Forecast.update,o,s) end
-    if slow then protect(o,'stint',Stint.update,o) end
+    if slow then protect(o,'stint',Stint.update,o,s) end
     protect(o,'coach',Coach.update,o,c,slow)
   end
   local urgent=o.damage and o.damage.alert

@@ -60,4 +60,13 @@ function M.personal(g,i,grid,base,target)
   if delta~=0 and abs(hot-target)-abs(after-target)<=math.max(.1,scatter) then return base,hot,hot,raw end
   return base+delta,after,hot,raw
 end
+-- Live indicators follow the sensor. A pit plan can additionally use the
+-- last verified sample from this set while measurements are settling.
+function M.service(q,w)
+  if not q or not w or w.blown or (w.susp or 0)>.001 or w.supported==false
+     or w.core and w.band and w.core>w.band.hi then return end
+  if q.delta then return q end
+  local a=q.plan
+  if a and w.psi and w.core and w.band and w.static==a.base and w.target==a.target then return a end
+end
 return M
