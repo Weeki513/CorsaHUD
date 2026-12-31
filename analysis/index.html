@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>CorsaHUD · Сравнение кругов</title>
+<style>/* STYLE */</style>
+</head>
+<body>
+<div class="shell">
+<header>
+ <div class="brand">
+  <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+   <path fill="#ccf573" d="M4 5h26l-3 6H10v10h6l-3 6H4zM21 15h8l-6 12h-8z"/>
+  </svg>
+  <strong>CorsaHUD</strong><span class="slash">/</span><span class="app">Круги</span>
+ </div>
+ <nav>
+   <button id="export" hidden>CSV</button>
+   <button id="openFiles">Открыть файлы</button>
+   <button id="openDir" class="light">Выбрать папку</button>
+ </nav>
+ <input type="file" id="files" accept=".tsv,text/tab-separated-values" multiple hidden>
+ <input type="file" id="directory" webkitdirectory multiple hidden>
+</header>
+<main>
+ <div id="load" role="status" hidden></div>
+ <section id="blank">
+  <div class="hero">
+    <span class="eyebrow">PRACTICE &nbsp; / &nbsp; 01</span>
+    <h1>Сравнение кругов</h1>
+    <p>Где вы начали тормозить, раньше открыли газ или выиграли время на выходе? Сопоставьте два круга в одной точке трассы.</p>
+  </div>
+  <div id="drop">
+    <svg width="56" height="44" viewBox="0 0 56 44" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 37V5Q3 3 6 3H20L26 9H49Q52 9 52 12V37Q52 40 49 40H6Q3 40 3 37Z"/><path d="M3 17H52M21 28H35M28 21V35"/></svg>
+    <h2>Перетащите файлы .tsv</h2>
+    <p>Или выберите целиком папку <b>telemetry</b> из «Документов».</p>
+    <button id="pick" class="light">Выбрать папку</button>
+  </div>
+  <div class="path"><span>Документы</span><span>Assetto Corsa</span><span>CorsaHUD</span><strong>telemetry</strong></div>
+ </section>
+ <section id="work" hidden>
+  <div class="headrow">
+    <div class="heading"><span class="eyebrow" id="vehicle"></span><h1 id="circuit"></h1></div>
+    <div class="headRight">
+      <div class="switch" role="group" aria-label="Вид анализа">
+        <button id="byDist" aria-pressed="true">По дистанции</button><button id="byTime" aria-pressed="false">По времени</button>
+      </div>
+      <label class="check"><input id="debug" type="checkbox"> Показать ИИ и незачётные круги</label>
+    </div>
+  </div>
+  <div class="filters">
+   <label>Машина и трасса<select id="group"></select></label>
+   <label id="fieldA"><span class="labelA">A &nbsp; Эталон</span><select id="a"></select></label>
+   <button id="swap" title="Поменять A и B" aria-label="Поменять A и B">⇄</button>
+   <label id="fieldB"><span class="labelB">B &nbsp; Сравнение</span><select id="b"></select></label>
+   <label id="fieldPart" hidden>Фрагмент записи<select id="fragment"></select></label>
+  </div>
+  <div id="notice" role="status" hidden></div>
+  <div id="plots" hidden>
+    <div id="summary"></div>
+    <div class="scope">
+      <div class="tools">
+        <div role="group" aria-label="Диапазон" id="sectors"></div>
+        <div class="cursor"><span id="distance"></span><button id="zoom" title="Приблизить участок вокруг курсора">Участок ×4</button></div>
+      </div>
+      <div id="chart" role="slider" aria-label="Курсор телеметрии" aria-valuemin="0" aria-valuemax="1000" aria-valuenow="0" tabindex="0">
+        <canvas id="graph"></canvas><canvas id="line"></canvas><div id="legend"></div>
+      </div>
+    </div>
+    <div class="instructions"><span id="method"></span><span>← → &nbsp; Курсор &nbsp; · &nbsp; Shift &nbsp; Ускорить</span></div>
+    <div id="detail"></div>
+  </div>
+  <details id="audit">
+    <summary id="auditHead"></summary>
+    <div id="auditText"></div>
+  </details>
+ </section>
+</main>
+<footer><span>Все вычисления выполняются на этом устройстве.</span><span>CORSAHUD &nbsp; 1.0.0</span></footer>
+</div>
+<div id="drag" hidden>Отпустите файлы для загрузки</div>
+<script type="application/json" id="local">[]</script>
+<script>/* ENGINE */</script>
+<script>/* VIEW */</script>
+</body>
+</html>

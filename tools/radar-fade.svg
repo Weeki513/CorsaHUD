@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="falloff" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="white"/>
+      <stop offset=".33" stop-color="white" stop-opacity=".985"/>
+      <stop offset=".50" stop-color="white" stop-opacity=".91"/>
+      <stop offset=".65" stop-color="white" stop-opacity=".73"/>
+      <stop offset=".80" stop-color="white" stop-opacity=".38"/>
+      <stop offset=".90" stop-color="white" stop-opacity=".12"/>
+      <stop offset=".96" stop-color="white" stop-opacity=".024"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#falloff)"/>
+</svg>

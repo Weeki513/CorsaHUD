@@ -1,0 +1,187 @@
+-- Long term records contain lap statistics and deduplicated setup strings
+-- only. Reading, ranking, compression and atomic replace run off the HUD thread.
+local M={}
+local maxTotal,maxProfile=8*1024*1024,128*1024
+local fields={'psi','hot','target','core','wear','delta','gain','lo','hi'}
+local function id(c)
+  local key=table.concat({c.car,c.track,c.layout,c.patch,c.identity or '',math.floor(c.length+.5)},'\t')
+  local n=17
+  for i=1,#key do n=(n*131+key:byte(i))%2147483647 end
+  return key,string.format('driver-%010d.json',n)
+end
+M.id=id
+local function clean(b)
+  for _,name in ipairs(fields) do
+    local a=b[name] or {}
+    for i=1,4 do if type(a[i])~='number' then a[i]=nil end end
+    b[name]=a
+  end
+  return b
+end
+local function pack(b)
+  local t={}
+  for k,v in pairs(b) do t[k]=v end
+  for _,name in ipairs(fields) do
+    local a=b[name] or {}
+    local x={}
+    for i=1,4 do x[i]=a[i] or false end
+    t[name]=x
+  end
+  return t
+end
+local function read(c)
+  local key,file=id(c)
+  local path=c.cache..'/'..file
+  local raw=io.load(path,'')
+  if not raw or #raw==0 then return {schema=1,key=key,laps={},stops={}},path,file end
+  if #raw>maxProfile then return nil end
+  local ok,data=pcall(JSON.parse,raw)
+  if not ok or type(data)~='table' or data.schema~=1 or data.key~=key or type(data.laps)~='table'
+      or type(data.setups)~='table' or type(data.stops)~='table' then return nil end
+  for _,b in ipairs(data.laps) do
+    if type(b)~='table' or not data.setups[b.setup] or type(b.ms)~='number' or type(b.lap)~='number'
+        or type(b.key)~='string' or not b.key:match('^ch%-%d+%-%d+$') then return nil end
+    b.setup=data.setups[b.setup];clean(b)
+  end
+  data.setups=nil
+  return data,path,file
+end
+local function encode(data)
+  local setups,idx,laps={},{},{}
+  for i,b in ipairs(data.laps) do
+    local s=b.setup or ''
+    if not idx[s] then setups[#setups+1]=s;idx[s]=#setups end
+    local a=pack(b);a.setup=idx[s];laps[i]=a
+  end
+  return JSON.stringify({schema=1,key=data.key,setups=setups,laps=laps,stops=data.stops})
+end
+-- Preserve a personal best and the most repeatable three consecutive laps
+-- in each temperature/tyre/weather class, then distinct cold settings and
+-- recent observations. Never merge laps from different sessions.
+local function shrink(data)
+  local records,keep,seen,series={},{},{},{}
+  local list=data.laps
+  local function same(a,b)
+    if not a or a.sensorOnly or a.changed or a.key~=b.key or a.set~=b.set or a.tyre~=b.tyre
+       or a.segment~=b.segment or a.lap+1~=b.lap or a.setup~=b.setup or a.tc~=b.tc or a.abs~=b.abs
+       or a.bias~=b.bias or a.ers~=b.ers then return false end
+    for j=1,4 do if a.psi[j]~=b.psi[j] then return false end end
+    return true
+  end
+  for i,b in ipairs(list) do
+    local k=table.concat({b.tyre,b.code,math.floor((b.temp or 0)/5),math.floor((b.wet or 0)*8),b.wearRate or -1,b.fuelRate or -1},'/')
+    if not b.sensorOnly and not b.changed then
+      if not records[k] or list[records[k]].ms>b.ms then records[k]=i end
+      if same(list[i-1],b) and same(list[i-2],list[i-1]) then
+        local x,y,z=b.ms,list[i-1].ms,list[i-2].ms
+        local d=(x-y)^2+(x-z)^2+(y-z)^2
+        if not series[k] or series[k].d>d then series[k]={d=d,i=i} end
+      end
+    end
+    for j=1,4 do k=k..'/'..tostring(b.psi[j] or '') end
+    seen[k]=i
+  end
+  for _,i in pairs(seen) do keep[i]=2 end
+  for _,s in pairs(series) do for i=s.i-2,s.i do keep[i]=3 end end
+  for _,i in pairs(records) do keep[i]=4 end
+  local ranked={}
+  for i,b in ipairs(list) do ranked[i]={i=i,p=keep[i] or (b.sensorOnly and 0 or 1)} end
+  table.sort(ranked,function(a,b) if a.p==b.p then return a.i>b.i end;return a.p>b.p end)
+  local chosen={}
+  for i=1,math.floor(#list*.78) do chosen[ranked[i].i]=true end
+  local out={}
+  for i,b in ipairs(list) do if chosen[i] then out[#out+1]=b end end
+  data.laps=out
+end
+function M.collect(c,fn)
+  if not c.cache or not c.length or not JSON then return true end
+  local d=read(c)
+  if not d then return false end
+  local runs,keys={},{}
+  local function get(k)
+    if not runs[k] then keys[#keys+1]=k;runs[k]={laps={},stops={}} end
+    return runs[k]
+  end
+  for _,b in ipairs(d.laps) do
+    if b.key~=c.skip then local a=get(b.key).laps;a[#a+1]=b end
+  end
+  for _,p in ipairs(d.stops) do
+    if p.key and p.key~=c.skip then local a=get(p.key).stops;a[#a+1]=p end
+  end
+  for _,k in ipairs(keys) do fn(runs[k],k) end
+  return true
+end
+function M.store(c)
+  if not io.dirExists(c.cache) then io.createDir(c.cache) end
+  local data,path,name=read(c)
+  if not data then return 'FORMAT' end
+  local used=0
+  io.scanDir(c.cache,'*',function(k,v)
+    if k~=name and k~=name..'.new' and not v.isDirectory then
+      used=used+math.ceil((tonumber(v.fileSize) or 0)/4096)*4096
+    end
+  end)
+  local limit=math.min(maxProfile,maxTotal-used)
+  if limit<4096 then return 'HISTORY LIMIT' end
+  local batch=JSON.parse(c.items)
+  for _,b in ipairs(batch.laps or {}) do
+    local tail=data.laps[#data.laps]
+    if not tail or tail.key~=c.run or tail.segment~=b.segment or tail.lap~=b.lap then
+      b.trace=require('ch_reference').pack(b.trace)
+      b.key=c.run;data.laps[#data.laps+1]=clean(b)
+    end
+  end
+  for _,s in ipairs(batch.stops or {}) do
+    s.key=c.run;data.stops[#data.stops+1]=s
+    if #data.stops>32 then table.remove(data.stops,1) end
+  end
+  -- Keep geometry only for the quickest eligible lap in a peer group.
+  -- Replay data yields space to driver history before any laps are removed.
+  local records={}
+  for _,b in ipairs(data.laps) do
+    if not b.sensorOnly and not b.changed then
+      local k=table.concat({b.tyre,b.code,math.floor((b.temp or 0)/5),math.floor((b.wet or 0)*8),b.wearRate or -1,b.fuelRate or -1},'/')
+      local prior=records[k]
+      if not prior or prior.ms>b.ms then
+        if prior then prior.trail=nil;prior.braking=nil end
+        records[k]=b
+      else b.trail=nil;b.braking=nil end
+    else b.trail=nil;b.braking=nil end
+  end
+  local body=encode(data)
+  if #body>limit then
+    for _,b in ipairs(data.laps) do
+      if b.trail then
+        b.trail=nil;b.braking=nil;body=encode(data)
+        if #body<=limit then break end
+      end
+    end
+  end
+  while #body>limit and #data.laps>4 do shrink(data);body=encode(data) end
+  if #body>limit then return 'HISTORY LIMIT' end
+  local tmp=path..'.new'
+  if not io.save(tmp,body,true) or io.load(tmp,'')~=body or not io.move(tmp,path,true) then return 'HISTORY WRITE' end
+  return 'OK'
+end
+-- A worker is started only on a qualified lap or on leaving the pit lane.
+function M.push(r,t)
+  if r.libraryBusy or r.libraryError or (#t.laps==0 and #t.stops==0) then return end
+  local laps={}
+  for i,b in ipairs(t.laps) do laps[i]=pack(b) end
+  local cfg=r.libraryConfig
+  cfg.items=JSON.stringify({laps=laps,stops=t.stops})
+  t.laps={};t.stops={};r.libraryBusy=true
+  local function done(err,reply)
+    r.libraryBusy=nil
+    if err or reply~='OK' then
+      r.libraryError=tostring(err or reply or 'HISTORY ERROR')
+      require('ch_utils').report('history write',r.libraryError)
+    else
+      r.librarySaved=(r.librarySaved or 0)+#laps
+      M.push(r,t)
+    end
+  end
+  local ok,err=pcall(ac.startBackgroundWorker,'ch_library_worker',cfg,done)
+  if not ok then done(err) end
+end
+return M
