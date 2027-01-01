@@ -2,6 +2,7 @@
 -- Coordinates stay local to AC, in centimetres. A second difference keeps
 -- straight sections cheap and avoids changing the existing CHUD schema.
 local U=require('ch_utils')
+local G=require('ch_gdata')
 local M={}
 local floor,abs,min,max=math.floor,math.abs,math.min,math.max
 local function round(n) return floor(n*100+.5) end
@@ -48,12 +49,13 @@ function M.brake(list,t)
   end
   return lo%2==1
 end
-local function feed(a,t,x,y,z,brake)
+local function feed(a,t,x,y,z,brake,gLat,gLong)
   if a.bad then return end
   if not valid(t) or t<0 or t>1800000 or not valid(x) or not valid(y) or not valid(z)
     or t<a.t or t-a.t>350 or not a.x and t>130 then a.bad=true;return end
   if a.x and (x-a.x)^2+(z-a.z)^2>(2+(t-a.t)*.19)^2 then a.bad=true;return end
   pedal(a,t,brake)
+  G.feed(a,t,gLat,gLong)
   local pt=a.t
   local px,py,pz=a.x or x,a.y or y,a.z or z
   while a.next<=t do
@@ -73,8 +75,9 @@ local function finish(a,ms,prefix)
     if not a.encoded then
       a.encoded=(a.hz==15 and 'V' or prefix)..table.concat(a.data)
       a.pedals=a.edges and table.concat(a.edges,',')
+      a.forces=G.finish(a)
     end
-    return a.encoded,a.pedals
+    return a.encoded,a.pedals,a.forces
   end
 end
 local function near(x,y,d) return not x or not y or abs(x-y)<=d end
@@ -100,9 +103,9 @@ local function visual(r,l)
   a.used=true
   local prior=r.paths and r.paths[a.tyre]
   if prior and prior.code==a.code and M.similar(prior.env,a.env) and prior.ms<=q.duration then return end
-  local trail,braking=finish(a,q.duration,'Z')
+  local trail,braking,forces=finish(a,q.duration,'Z')
   if trail then
-    keep(r,{visual=true,tyre=a.tyre,code=a.code,ms=q.duration,trace=q,trail=trail,braking=braking,env=a.env})
+    keep(r,{visual=true,tyre=a.tyre,code=a.code,ms=q.duration,trace=q,trail=trail,braking=braking,forces=forces,env=a.env})
   end
 end
 local function blocked(a,v,c,o,s)
@@ -132,15 +135,16 @@ function M.sample(r,l,c,o,s)
   local p=c.bodyTransform and c.bodyTransform.position or c.position
   if not l.valid or not l.begin or not p then a.bad=true;return end
   if a.solo and not a.blocked then a.blocked=blocked(a,o.vehicle,c,o,s) end
-  feed(a,l.ms,p.x,p.y,p.z,c.brake)
+  local v=o and o.vehicle
+  feed(a,l.ms,p.x,p.y,p.z,c.brake,v and v.gLat,v and v.gLong)
 end
 function M.attach(r,b)
   local a=r.priorPath
   if not a or not b or b.sensorOnly or b.changed or not b.trace or a.segment~=b.segment or a.lap~=b.lap then return end
-  b.trail,b.braking=finish(a,b.ms,'Z')
+  b.trail,b.braking,b.forces=finish(a,b.ms,'Z')
   r.priorPath=nil
   if b.trail then
-    local path={ms=b.ms,tyre=b.tyre,code=b.code,trail=b.trail,braking=b.braking,trace=b.trace,env=a.env}
+    local path={ms=b.ms,tyre=b.tyre,code=b.code,trail=b.trail,braking=b.braking,forces=b.forces,trace=b.trace,env=a.env}
     keep(r,path)
     if not r.fastPath or r.fastPath.tyre~=b.tyre or b.ms<r.fastPath.ms
         or not M.similar(r.fastPath.env,a.env) then r.fastPath=path end
@@ -243,7 +247,7 @@ function M.recover(c,b)
             local cols={}
             for v in (row..'\t'):gmatch('([^\t]*)\t') do cols[#cols+1]=v end
             if cols[18]~='1' or cols[19]~='0' or tonumber(cols[17])~=b.tyre then return end
-            relevant[#relevant+1]={tonumber(id),tonumber(ms),tonumber(cols[29]),tonumber(cols[30]),tonumber(cols[11])}
+            relevant[#relevant+1]={tonumber(id),tonumber(ms),tonumber(cols[29]),tonumber(cols[30]),tonumber(cols[11]),tonumber(cols[31]),tonumber(cols[32])}
           end
         end
         if size==tonumber(n) then
@@ -260,22 +264,22 @@ function M.recover(c,b)
   local a=new(b.segment,b.lap,10)
   for j,r in ipairs(selected) do
     if j>1 and selected[j-1][1]+1~=r[1] then return end
-    feed(a,r[2],r[3],0,r[4],r[5])
+    feed(a,r[2],r[3],0,r[4],r[5],r[6],r[7])
   end
-  local data,braking=finish(a,b.ms,'X')
+  local data,braking,forces=finish(a,b.ms,'X')
   if not data or not M.decode(data,b.ms) then return end
   if not c.readOnly and braking and stops and (cached=='' or cached:sub(1,9)=='#CHPATH1\t') and io.save and io.move then
     local tmp=stops..'.new'
     local text=signature..braking
     if io.save(tmp,text,true) and io.load(tmp,'')==text then io.move(tmp,stops,true) end
   end
-  if b.trail then return b.trail,braking end
+  if b.trail then return b.trail,braking,forces end
   if not c.readOnly and file and (saved=='' or saved:sub(1,9)=='#CHPATH1\t') and io.save and io.move then
     local tmp=file..'.new'
     local body=signature..data
     if io.save(tmp,body,true) and io.load(tmp,'')==body then io.move(tmp,file,true) end
   end
-  return data,braking
+  return data,braking,forces
 end
 -- A rotated 20 Hz stream can lack the beginning of a lap. Only for a
 -- separately qualified driver record, recover X/Z from a complete Studio
@@ -317,7 +321,7 @@ function M.review(c,b)
           local j=min(#b.trace-1,floor(z))
           local left=j==0 and 0 or b.trace[j]
           if abs(left+(b.trace[j+1]-left)*(z-j)-tonumber(t))>200 then return end
-          rows[#rows+1]={tonumber(id),tonumber(t),tonumber(f[col.posX]),tonumber(f[col.posZ]),tonumber(f[col.brake])}
+          rows[#rows+1]={tonumber(id),tonumber(t),tonumber(f[col.posX]),tonumber(f[col.posZ]),tonumber(f[col.brake]),tonumber(f[col.gLat]),tonumber(f[col.gLong])}
         end
       end
       if n~=tonumber(count) then return end
@@ -328,9 +332,9 @@ function M.review(c,b)
   local a=new(b.segment,b.lap-1,10)
   for i,r in ipairs(rows) do
     if i>1 and rows[i-1][1]>=r[1] then return end
-    feed(a,r[2],r[3],0,r[4],r[5])
+    feed(a,r[2],r[3],0,r[4],r[5],r[6],r[7])
   end
-  local text,braking=finish(a,b.ms,'X')
-  if text and M.decode(text,b.ms) then return text,braking end
+  local text,braking,forces=finish(a,b.ms,'X')
+  if text and M.decode(text,b.ms) then return text,braking,forces end
 end
 return M

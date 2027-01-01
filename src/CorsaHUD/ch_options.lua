@@ -137,6 +137,10 @@ local function modules(o,n)
   toggle(cfg,'board','Хронометраж или позиции')
   toggle(cfg,'raceTiming','Хронометраж над позициями в Race')
   toggle(cfg,'graph','График педалей и руль')
+  toggle(cfg,'gMeter','G-Meter · перегрузки в Practice')
+  if cfg.gMeter then
+    ui.textWrapped('Вверх — разгон, вниз — торможение. Слева и справа — боковое ускорение. След за 5 с. Золотой контур — призрак в этой же точке трассы. Знак ≈ означает оценку по траектории.')
+  end
   toggle(cfg,'health','Шины, контакты и повреждения')
   ui.separator()
   ui.textWrapped('Отключение HUD возвращает штатные приборы. CSP и настройки игры не меняются.')

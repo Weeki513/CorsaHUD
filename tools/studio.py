@@ -22,7 +22,7 @@ FORMAT = 1
 DETAIL = 40*1024*1024
 META = 8*1024*1024
 BUNDLE = ('index.html', 'style.css', 'app.js', 'plots.js', 'overview.js',
-          'compare.js', 'race.js', 'progress.js')
+          'gmeter.js', 'compare.js', 'race.js', 'progress.js')
 FILES = ('tools/studio.py','tools/studio_data.py','tools/studio_app.py','tools/studio_storage.py','tools/studio_export.py','tools/studio_records.py')+tuple('studio/'+x for x in BUNDLE)
 
 
@@ -51,7 +51,7 @@ def previous(dest):
 
 
 def signature(s, parts, hist, stops, receipts):
-    state = hashlib.sha256(encode([FORMAT,"impact-v1",s,hist,stops,receipts]).encode())
+    state = hashlib.sha256(encode([FORMAT,"impact-v1-g-v1",s,hist,stops,receipts]).encode())
     for k,(path,hdr) in sorted(parts.items()):
         attr=path.stat()
         state.update(encode([k,hdr,attr.st_size,attr.st_mtime_ns]).encode())

@@ -1,4 +1,4 @@
--- Synchronized engineering stream. The original 20 Hz lap file stays byte-compatible.
+-- Synchronized engineering stream. New channels only extend the end of a row.
 local U=require('ch_utils')
 local Ring=require('ch_ring')
 local Library=require('ch_library')
@@ -14,7 +14,7 @@ for i=1,4 do for k in corner:gmatch('%S+') do header=header..'\t'..keys[i]..'_'.
 -- Append only. A 1.5.1 run and a later run share the original 139 columns.
 header=header..'\tcontact\ttrafficM\tgas\tbrake\tsteer\ttcAction\tabsAction\tengineBrake\tboost\tdiffPower\tdiffCoast\tpreload\tfrontHeight\trearHeight\tfrontLift\trearLift\tdrag\trecovery'
 for i=1,4 do header=header..'\t'..keys[i]..'_travel\t'..keys[i]..'_slipAngle' end
-header=header..'\timpact\tlapCutsCount\tcontactCar'
+header=header..'\timpact\tlapCutsCount\tcontactCar\tgLat\tgLong'
 X.header=header
 local cols={}
 for name in header:gmatch('[^\t]+') do cols[#cols+1]=name end
@@ -114,6 +114,7 @@ local function sample(r,o,c,s)
     add(q and q.suspensionTravel);add(q and q.slipAngle)
   end
   add(bit(U.impact(v)));add(c.lapCutsCount);add(v.contact and U.num(c.collidedWith,0,255) or nil)
+  add(v.gLat);add(v.gLong)
   local snapshot=''
   if a.setupDue or #a.lines==0 then
     snapshot='#setup\t'..r.rows..'\t'..a.setup..'\n';a.setupDue=false

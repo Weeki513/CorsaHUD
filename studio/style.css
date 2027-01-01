@@ -161,7 +161,8 @@ dialog .toolrow{padding-block:15px;border-top:1px solid var(--stroke)}
 .picks{display:flex;align-items:center;gap:13px}
 .pick{display:flex;flex-direction:row;align-items:center;min-width:0;background:var(--panel);padding:6px 8px 6px 12px;border:1px solid var(--stroke);border-radius:9px;flex:1}
 .pick>span{width:25px;height:25px;border-radius:6px;background:#58e9ac1a;color:var(--a);display:grid;place-items:center;font-size:15px;font-weight:680;flex:none}
-.pick.B>span{background:#7cb9ff1a;color:var(--b)}
+.compareGrid,.compareHead{--b:#ffb768}
+.pick.B>span{background:#ffb7681a;color:var(--b)}
 .pick select{border:none;background:var(--panel);font-size:14px;letter-spacing:-.012em;padding:7px 6px}
 .diffTotal{font-weight:615;min-width:102px;text-align:center;font-size:18px;letter-spacing:-.022em}
 .compareGrid{display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,24vw,394px);gap:var(--gap);align-items:start}
@@ -189,6 +190,22 @@ dialog .toolrow{padding-block:15px;border-top:1px solid var(--stroke)}
 .player .square{border-color:#486357;background:#58e9ac13;color:var(--a)}
 .player input{flex:1;min-width:0}
 #atM{font-size:13px;min-width:60px;text-align:right}#rate{width:40px}
+.gg .panelHead{padding:15px 16px 10px;min-height:48px;gap:6px}
+.gg .hint{font-size:12px}
+.gg select{width:calc(100% - 32px);margin:0 16px 6px;padding:5px 9px;min-height:32px;font-size:13px;text-overflow:ellipsis}
+.gField{position:relative;max-width:310px;margin:5px auto 9px}
+.gField svg{display:block;width:100%;height:auto}
+.gEmpty{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#14191efa;border:1px solid var(--stroke);border-radius:8px;padding:7px 10px;white-space:nowrap;font-size:12px;color:var(--muted)}
+.gReadings{border-top:1px solid var(--stroke);padding:10px 15px 12px}
+.gValues{display:grid;grid-template-columns:1fr 1fr 1.24fr .73fr;align-items:center;gap:5px;text-align:right;min-height:25px;font-variant-numeric:tabular-nums}
+.gValues b{font-size:15px;font-weight:600;letter-spacing:-.02em}
+.gValues span:first-child{text-align:left}
+.gLabels{font-size:11.5px;min-height:17px;line-height:1.2;color:var(--muted);margin-bottom:3px}
+.gId{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:610}
+.gId::before{content:'';display:block;border-radius:50%;width:8px;height:8px;background:currentColor;flex:none}
+#gRow0{color:var(--a)}#gRow1{color:var(--b)}
+#gRow1 .gId::before{background:none;box-shadow:0 0 0 1.8px currentColor inset}
+.gNote{font-size:12px;line-height:1.3;color:var(--muted);margin:-4px 15px 13px}
 .mini .track{margin:0;max-height:225px}
 .sync{border-top:1px solid var(--stroke);display:flex;justify-content:space-around;gap:6px;align-items:center;padding:14px 10px 15px}
 .sync div{display:flex;flex-direction:column;align-items:center;gap:5px}

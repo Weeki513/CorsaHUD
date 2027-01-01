@@ -51,6 +51,7 @@ function ac.getSetupSpinners()
   return {{name='ABS',value=3},{name='PRESSURE_LF',value=17},{name='CAMBER_RF',value=-6},{name='FUEL',value=30}}
 end
 F.track='sim_ring';F.layout='short'
+c.acceleration=vec3(-1.25,8,-.75)
 s.raceSessionType=3;s.ambientTemperature=24;s.roadTemperature=30;s.roadGrip=.96
 s.rainWetness=0;s.rainIntensity=0;s.windSpeedKmh=0
 for i=1,4 do
@@ -145,6 +146,8 @@ def check(root):
     assert any(evt['kind']=='damage' for evt in s['events'])
     traces=json.loads(gzip.decompress(base64.b64decode(s['data'])))
     assert all(len(r)==len(CHANNELS) for tr in traces['tracks'] for r in tr)
+    assert CHANNELS[-2:]==['gLat','gLong']
+    assert all(r[-2:]==[1.25,-.75] for tr in traces['tracks'] for r in tr)
     assert all(len(r)==len(ENGINEERING) for r in traces['series'])
     assert min(b['ms'] for b in s['laps'] if b['ref'])==39600
     return s

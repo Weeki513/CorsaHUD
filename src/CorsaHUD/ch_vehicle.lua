@@ -226,6 +226,12 @@ function V.update(v,c,s,profile,t,slow)
   v.tank=num(c.maxFuel,0.01,10000)
   v.reset=c.resetCounter
   v.stamp=num(c.timestamp,0)
+  -- CSP already reports G in the car frame. As in the radar, +side is left.
+  -- Use +right, +forward consistently in the HUD, exports and lap records.
+  local force=c.acceleration
+  local side=force and num(force.x,-100,100)
+  v.gLat=side and -side
+  v.gLong=force and num(force.z,-100,100)
   contacts(v,c,s,t)
   -- Sample all temperatures and pressure from one physics snapshot, independently
   -- of the slower fuel, strategy and notice refresh.

@@ -20,6 +20,7 @@ local Forecast=require('ch_strategy')
 local Coach=require('ch_coach')
 local Order=require('ch_order')
 local Guide=require('ch_ghost')
+local GMeter=require('ch_gmeter')
 local Duel=require('ch_duel')
 local Trainer=require('ch_trainer')
 local M={}
@@ -40,6 +41,7 @@ function M.new(settings)
   return o
 end
 function M.finish(o)
+  o.meter=nil
   if o.guide then U.safe('guide release',Guide.release,o) end
   if o.damage then U.safe('damage end',Damage.finish,o) end
   o.damageFile=nil;o.damageError=nil;o.damageSegment=1
@@ -91,6 +93,10 @@ end
 function M.split(o,keepPace)
   if o.guide then U.safe('guide hide',Guide.hide,o) end
   if o.laps then L.split(o.laps,keepPace) end
+  -- A pause opens a new recording segment while the physics clock is
+  -- stopped. Preserve only the live trace; a jump or reset still clears it.
+  if keepPace and o.meter and o.laps then o.meter.segment=o.laps.segment
+  else o.meter=nil end
   if o.damage then U.safe('damage end',Damage.finish,o) end
   if o.trainer then o.trainer.run=nil;o.trainer.tip=nil;require('ch_cue').reset(o.trainer) end
   if keepPace then Order.cancel(o,'Пауза') else Order.reset(o);o.boxTyres=nil end
@@ -202,6 +208,7 @@ function M.update(o,s)
     if not protect(o,'guide',Guide.update,o,s,c) and o.guide then U.safe('guide release',Guide.release,o) end
     o.guideSeconds=os.preciseClock()-start
   end
+  if timeOk then protect(o,'meterSample',GMeter.update,o) else o.meter=nil end
   Notices.capture(o)
   if o.settings.damageLog or o.settings.warn or o.settings.engineer then
     local start=os.preciseClock()

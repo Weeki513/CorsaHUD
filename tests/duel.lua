@@ -192,6 +192,15 @@ assert(handles[1].freed==1 and o.guide.marker and o.guide.modelID=='test_b')
 local strokes=0
 ui={projectPoint=function(x) return {x=x.x*30,y=x.z-x.y*30} end,drawLine=function()strokes=strokes+1 end}
 local g=o.guide
+v.stamp=19200;o.profile.preset.gMeter=true
+step(.53,19119);G.update(o,s,c)
+assert(g.meterAt==L.timeAt(o.duel.loaded.trace,l.p) and g.meterAt~=g.prev)
+local meter=require('ch_gmeter')
+meter.update(o)
+assert(o.meter.b.now==g.meterAt and o.meter.a.now==19200)
+v.pitLane=true;G.update(o,s,c);meter.update(o)
+assert(not o.meter.b)
+v.pitLane=false
 g.pos.x=12;g.pos.z=0;g.look.x=0;g.look.z=1;g.shown=true;g.glow=.14;g.brake=true
 g.up.y=1
 G.marker(o);assert(strokes==12)

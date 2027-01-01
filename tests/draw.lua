@@ -134,6 +134,7 @@ local function noRoad()
   end
 end
 function testDraw(quick)
+  F.car.acceleration=vec3(-1.532,0,-1.1)
   noRoad()
   for j=1,19 do
     local c=F.add(j)
@@ -163,6 +164,7 @@ function testDraw(quick)
               available=state==1;F.sim.raceFlagType=state*2
               local a={'drive','health','clock','fuel','near',race==3 and 'standings' or 'practice','map','radar',available and 'signals' or 'noMirror'}
               if available then a[#a+1]='mirror' end
+              if race==1 then a[#a+1]='gMeter' end
               boxes(a,l)
               F.car.collisionDepth=state*0.002
               F.car.collisionPosition.x=-0.95

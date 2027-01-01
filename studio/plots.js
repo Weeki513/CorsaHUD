@@ -113,7 +113,7 @@ function circuit(s,opt={}){
   legend=`<div class="sectionTimes">${Array.from({length:splits.length+1},(_,i)=>`<div>${lamp(colors[i%colors.length],'S'+(i+1))}<b>${seconds(bs[i])}</b></div>`).join('')}</div>`;
  }
  const marker=(id,c)=>`<g class="cursor${id}" visibility="hidden">${dot(0,0,12,c+'24','none',0)}${dot(0,0,6.7,c,'#070e12',2.5)}${dot(0,0,2,'#080d11','none',0)}</g>`;
- const layer=background+lines+'<g class="highlight"></g>'+check+pins+marker('B',colors[1])+marker('A',colors[0]);
+ const layer=background+lines+'<g class="highlight"></g>'+check+pins+marker('B',opt.bColor||colors[1])+marker('A',colors[0]);
  return `<div class="circuit ${opt.compact?'compact':''}">${svg(w,h,layer,'Схема трассы '+course(s),'track')}</div>${legend}`;
 }
 function bindMap(el,s,opt={}){

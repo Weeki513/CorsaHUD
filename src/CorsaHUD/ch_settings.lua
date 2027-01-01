@@ -3,7 +3,7 @@ local U=require('ch_utils')
 local S={}
 local Profile=require('ch_ghost_profile')
 local defaults={
-  ghostFallback=true, ghostAutoCar=true, trainingStatus=true, cornerReminder=true,
+  ghostFallback=true, ghostAutoCar=true, gMeter=true, trainingStatus=true, cornerReminder=true,
   ghost=false, ghostLimit=5, ghostMode=2, ghostAlpha=14, ghostReset=5, trainerMode=3,
   enabled=true, clean=true, mirror=true, mirrorHz=60, map=3, mapFixed=false, radar=true, graph=true,
   fuel=true, board=true, raceTiming=true, engineer=true, autoSetup=true, startFuel=true, practiceFuel=true, qualifyingFuel=true, adaptiveFuel=true, setupTrials=true, tryCompound=true, history=true, coach=true, pitKeys=true, invertStick=false, health=true, telemetry=true, field=true, debugAI=false,

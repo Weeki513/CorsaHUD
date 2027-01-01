@@ -11,7 +11,7 @@ for i=1,4 do
     names=names..' '..keys[i]..'_'..name
   end
 end
-local header=names:gsub(' ','\t')..'\tgear\trpm\tposX\tposZ\tlapCutsCount\n'
+local header=names:gsub(' ','\t')..'\tgear\trpm\tposX\tposZ\tlapCutsCount\tgLat\tgLong\n'
 local index,scale={},{}
 function J.columns(cols)
   local lookup={}
@@ -110,6 +110,7 @@ local function append(r,o,b,c)
   a[n+1]=o.vehicle.gear or '';a[n+2]=pack(o.vehicle.rpm)
   a[n+3]=pack(pos and pos.x);a[n+4]=pack(pos and pos.z)
   a[n+5]=pack(c and c.lapCutsCount)
+  a[n+6]=pack(o.vehicle.gLat);a[n+7]=pack(o.vehicle.gLong)
   local line=table.concat(a,'\t')..'\n'
   local setup=r.ext.setup or ''
   if #setup>12000 then setup='' end

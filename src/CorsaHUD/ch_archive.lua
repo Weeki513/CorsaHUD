@@ -214,7 +214,7 @@ local function same(a,b)
   return true
 end
 local function copy(b,key)
-  return {ms=b.ms,trace=b.trace,trail=b.trail,braking=b.braking,segment=b.segment,src=key,lap=b.lap+1,stamp=tonumber(key:match('^ch%-(%d+)')),code=b.code,tyre=b.tyre,setup=options(b.setup),
+  return {ms=b.ms,trace=b.trace,trail=b.trail,braking=b.braking,forces=b.forces,segment=b.segment,src=key,lap=b.lap+1,stamp=tonumber(key:match('^ch%-(%d+)')),code=b.code,tyre=b.tyre,setup=options(b.setup),
     psi=b.psi,hot=b.hot,tc=b.tc,abs=b.abs,bias=b.bias,ers=b.ers,tc2=b.tc2,fuel=b.fuel,temp=b.temp,wet=b.wet,burn=b.burn}
 end
 -- Compare the operating temperatures of four healthy tyres together.
@@ -292,7 +292,7 @@ function A.aggregate(out,t,c,key)
       local grid=sample(out.grid,b,c,key)
       if grid and not b.sensorOnly and (not grid.fast or b.ms<grid.fast.ms) then
         local best=copy(b,key)
-        best.trace=nil;best.trail=nil;best.braking=nil
+        best.trace=nil;best.trail=nil;best.braking=nil;best.forces=nil
         grid.fast=best
       end
     end
@@ -303,14 +303,14 @@ function A.aggregate(out,t,c,key)
         if not g.fast or b.ms<g.fast.ms then g.fast=copy(b,key) end
         -- A faster time-only PR must not erase the last renderable lap.
         if c.guide and b.trail and b.trace and (not g.playable or b.ms<g.playable.ms) then
-          g.playable={ms=b.ms,code=b.code,tyre=b.tyre,trace=b.trace,trail=b.trail,braking=b.braking,
+          g.playable={ms=b.ms,code=b.code,tyre=b.tyre,trace=b.trace,trail=b.trail,braking=b.braking,forces=b.forces,
             segment=b.segment,lap=b.lap+1,src=key}
         end
         if same(prev,b) and same(prior,prev) then
           local avg=(prior.ms+prev.ms+b.ms)/3
           local sd=sqrt(((prior.ms-avg)^2+(prev.ms-avg)^2+(b.ms-avg)^2)/3)
           if not g.stable or sd<g.stable.sd or sd==g.stable.sd and avg<g.stable.ms then
-            local best=copy(prior,key);best.trace=nil;best.trail=nil;best.braking=nil;best.ms=avg;best.sd=sd;g.stable=best
+            local best=copy(prior,key);best.trace=nil;best.trail=nil;best.braking=nil;best.forces=nil;best.ms=avg;best.sd=sd;g.stable=best
           end
         end
         prior=prev;prev=b
@@ -577,8 +577,8 @@ function A.collect(c)
       end
     end
     if path and (not path.trail or path.braking==nil) then
-      local ok,trail,pedal=pcall(require('ch_trail').recover,c,path)
-      if ok and trail then path.trail=trail;path.braking=pedal end
+      local ok,trail,pedal,forces=pcall(require('ch_trail').recover,c,path)
+      if ok and trail then path.trail=trail;path.braking=pedal;path.forces=forces or path.forces end
     end
   end
   return out

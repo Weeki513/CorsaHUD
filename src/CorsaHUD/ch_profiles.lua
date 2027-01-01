@@ -10,8 +10,8 @@ P.data={
   Drift={title='Drift',body='drift',ramp=0.50,alert=0.97,focus='slip',radar=0.86}
 }
 P.sessions={
-  Practice={title='Practice',standings=false,record=true,graph=true},
-  Race={title='Race',standings=true,record=true,graph=true}
+  Practice={title='Practice',gMeter=true,standings=false,record=true,graph=true},
+  Race={title='Race',gMeter=false,standings=true,record=true,graph=true}
 }
 function P.classify(id,tags)
   id=(id or ''):lower()

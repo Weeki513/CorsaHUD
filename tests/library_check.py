@@ -37,6 +37,7 @@ for lap=0,5 do
   local ms=({[0]=21000,20100,20000,20200,17800,22000})[lap]
   for i=0,99 do
     c.lapCount=lap;c.lapTimeMs=math.floor(ms*i/100);c.brake=(i>=24 and i<31) and .68 or 0
+    c.acceleration=vec3(-1.25,3,-.5)
     c.splinePosition=.0024999029+.01*i
     c.position=vec3(60*math.cos(.02*i*math.pi),1+.005*i,60*math.sin(.02*i*math.pi))
     c.isLapValid=lap~=4;c.isLastLapValid=lap~=5
@@ -56,6 +57,10 @@ assert(g and g.fast and g.fast.ms==20000 and g.fast.setup.CAMBER_RF==-6 and g.st
 local pb=g.fast.ms
 local path=require('ch_trail').decode(g.fast.trail,pb)
 assert(path and not path.ground and path.stepMs<34 and path.n>=590, 'No 30 Hz PR after reload')
+local Data=require('ch_gdata')
+assert(Data.valid(g.fast.forces,pb),'missing 20 Hz G data after reload')
+local lat,lon=Data.at(g.fast.forces,5500)
+assert(math.abs(lat-1.25)<=.011 and math.abs(lon+.5)<.001)
 local tr=require('ch_trail')
 local events=assert(tr.events(g.fast.braking,pb),'missing brake events')
 assert(#events==2 and not tr.brake(events,4700) and tr.brake(events,5000) and not tr.brake(events,6300))
@@ -71,7 +76,7 @@ local stored=JSON.parse(io.load(q.cache..'/'..file))
 local faster
 for _,lap in ipairs(stored.laps) do if lap.ms==pb then faster=lap end end
 assert(faster and faster.trail)
-faster.ms=pb-10;faster.lap=20;faster.trail=nil;faster.braking=nil;faster.trace=nil
+faster.ms=pb-10;faster.lap=20;faster.trail=nil;faster.braking=nil;faster.forces=nil;faster.trace=nil
 faster.setup=stored.setups[faster.setup]
 q.run='ch-1777009999-1'
 q.items=JSON.stringify({laps={faster},stops={}})
@@ -79,7 +84,7 @@ assert(lib.store(q)=='OK')
 o.settings.ghost=true;B.read(o,s,c,true)
 local h=B.current(o)
 assert(h.fast.ms==pb-10 and not h.fast.trail and h.playable and h.playable.ms==pb)
-assert(tr.decode(h.playable.trail,pb) and #h.playable.trace==1500)
+assert(tr.decode(h.playable.trail,pb) and #h.playable.trace==1500 and Data.valid(h.playable.forces,pb))
 s.roadTemperature=51;B.read(o,s,c,true);assert(not B.current(o))
 H.finish(o)
 return F.files

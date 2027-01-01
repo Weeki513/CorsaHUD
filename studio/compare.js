@@ -6,19 +6,25 @@ const channelList=[
 ];
 const digital=new Set([6,11,12,13,14,15]);
 let selectedChannels=new Set(channelList.slice(0,6).map(x=>x[0]));
-function indexTrace(raw,b){
+function indexTrace(raw,b,length=b.s.length){
  if(!raw?.length)return;
- const pts=raw.map(row=>row.slice());
  const gaps=new Set(b.gaps);
- if(timed(b)&&b.start<=30&&pts[0][1]<600)pts.unshift([0,0,...pts[0].slice(2)]);
+ const pts=raw.map((row,i)=>{
+  const p=row.slice();p.cut=gaps.has(i);return p;
+ });
+ if(timed(b)&&b.start<=30&&pts[0][1]>0&&pts[0][1]<600&&pts[0][0]>0){
+  const p=[0,0,...pts[0].slice(2)];p.synthetic=true;pts.unshift(p);
+ }
  if(timed(b)&&pts.at(-1)[0]>=b.s.length-38&&b.ms-pts.at(-1)[1]<600){
-  if(pts.at(-1)[0]>=b.s.length-.001)pts.pop();
-  pts.push([b.s.length,b.ms,...pts.at(-1).slice(2)]);
+  const prev=pts.at(-1);
+  if(prev[0]>=b.s.length-.001){prev[0]=b.s.length;prev[1]=b.ms}
+  else if(prev[1]<b.ms){const p=[b.s.length,b.ms,...prev.slice(2)];p.synthetic=true;pts.push(p)}
  }
  const axes=[[],[]];
  for(let i=0;i<pts.length;i++){
   const p=pts[i],prev=pts[i-1];
-  p.cut=gaps.has(i)||prev&&(Math.abs(p[1]-prev[1])>600||Math.abs(p[0]-prev[0])>b.s.length*.055);
+  if(length!==b.s.length)p[0]*=length/b.s.length;
+  p.cut=p.cut||prev&&(Math.abs(p[1]-prev[1])>600||Math.abs(p[0]-prev[0])>length*.055);
   for(let k=0;k<2;k++){
    const arr=axes[k],last=arr.at(-1);
    if(is(p[k])&&(!last||p[k]>last[k]))arr.push(p);
@@ -38,7 +44,7 @@ function indexTrace(raw,b){
 function lapPicker(name,b,choices,blank=false){
  const seg=s=>`<optgroup label="${esc(when(s)+' · '+kind(s)+' · '+s.model)}">`;
  return `<label class="pick ${name}"><span>${name}</span><select aria-label="Круг ${name}" id="pick${name}">${blank?choice('none','Без сравнения',!b):''}
-  ${[...group(choices,x=>x.s)].map(([s,xs])=>seg(s)+xs.map(x=>choice(x.key,`${when(s)}  /  ${rowLabel(x)}  ·  ${lapTime(x.ms)}  ·  ${states[x.status]}${x.code?'  ·  '+x.code:''}`,x===b)).join('')+'</optgroup>').join('')}</select></label>`;
+  ${[...group(choices,x=>x.s)].map(([s,xs])=>seg(s)+xs.map(x=>choice(x.key,`${s.car!==S.car?s.model+' · ':''}${when(s)}  /  ${rowLabel(x)}  ·  ${lapTime(x.ms)}  ·  ${states[x.status]}${x.code?'  ·  '+x.code:''}`,x===b)).join('')+'</optgroup>').join('')}</select></label>`;
 }
 function samplesDisplay(ch,value){
  const [id,,,idx,d]=ch;
@@ -96,7 +102,7 @@ function channelRow(ch,inputs,ctx){
    if(digital.has(idx)&&is(prior)&&v!==prior)pts.push([x(p[ax]),y(prior)]);
    pts.push([x(p[ax]),y(v)]);prior=v;
   });
-  const col=idx===null?`url(#deltaFill)`:colors[k];
+  const col=idx===null?`url(#deltaFill)`:gColors[k];
   if(idx===null){
    const limit=clamp(y(0)/h,0,1);
    curves+=`<defs><linearGradient id="deltaFill" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${h}"><stop offset="${limit}" stop-color="#ff8e8c"/><stop offset="${limit}" stop-color="#58e9ac"/></linearGradient></defs>`;
@@ -112,7 +118,7 @@ function channelRow(ch,inputs,ctx){
   <div class="curve" data-min="${min}" data-max="${max}">${data}<i class="point a"></i>${idx!==null&&ctx.b?'<i class="point b"></i>':''}</div></div>`;
 }
 async function telemetry(query,ticketAt){
- const s=S,choices=lapsFor(s).filter(traceable);
+ const s=S,choices=runs.filter(r=>gCompatible(s,r)).flatMap(r=>r.laps).filter(traceable);
  let a=byKey.get(query.get('a')),b=byKey.get(query.get('b'));
  if(!a||!traceable(a)||a.s!==s)a=best(s.laps.filter(traceable))||s.laps.find(x=>traceable(x)&&x.ms)||s.laps.find(traceable);
  if(!a){
@@ -120,10 +126,13 @@ async function telemetry(query,ticketAt){
   return;
  }
  if(query.get('b')==='none')b=null;
- else if(!choices.includes(b)||a===b)b=candidate(a);
+ else if(!choices.includes(b)||a===b){
+  b=candidate(a);
+  if(!choices.includes(b))b=null;
+ }
  const raw=await details(s),rawB=b&&b.s!==s?await details(b.s):raw;
  if(ticketAt!==ticket)return;
- const A=indexTrace(raw.tracks[a.idx],a),B=b?indexTrace(rawB.tracks[b.idx],b):null;
+ const A=indexTrace(raw.tracks[a.idx],a),B=b?indexTrace(rawB.tracks[b.idx],b,s.length):null;
  const mismatch=b&&!conditions(a,b);
  const gaps=[a,b].filter(x=>x&&(!timed(x)||!clean(x)||x.gaps.length));
  const missing=b&&(!timed(a)||!timed(b));
@@ -150,9 +159,9 @@ async function telemetry(query,ticketAt){
    <div id="signals"><div id="waves"></div><div id="gesture" role="slider" tabindex="0" aria-label="Курсор телеметрии"><div id="hair"></div><div id="selection" hidden></div></div></div>
    <div class="player">${iBtn('play','Воспроизвести','play')}<input aria-label="Положение на круге" id="trackSeek" type="range" min="0" step=".1" max="${length}"><button id="rate" data-do="rate">1×</button><b id="atM"></b></div>
   </section>
-  <aside class="stack"><section class="panel mini">
+  <aside class="stack">${gPanel(s,B)}<section class="panel mini">
    <div class="panelHead"><h2 id="currentGate">${esc(course(s))}</h2>${iBtn('info','Как сравнивать','guide')}</div>
-   ${circuit(s,{compact:true})}
+   ${circuit(s,{compact:true,bColor:gColors[1]})}
    <div class="sync"><div><small>Время A</small><b class="good" id="timeA">—</b></div><div><small>Время B</small><b class="blue" id="timeB">—</b></div><div><small>Δ по дистанции</small><b id="nowDiff">—</b></div></div>
   </section>
   <section class="panel">${panelHead('Повороты',b?'<span class="hint">A − B, с</span>':'')}
@@ -166,6 +175,7 @@ async function telemetry(query,ticketAt){
  $('#pickA').onchange=e=>{let x=byKey.get(e.target.value);compare(x,b===x?a:b)};
  $('#pickB').onchange=e=>compare(a,byKey.get(e.target.value)||null,cursor);
  const gesture=$('#gesture'),seek=$('#trackSeek'),waves=$('#waves');
+ const plotG=bindG(s,A,B);
  const track=bindMap($('.mini'),s,{compact:true,hover:jumpDistance,go:x=>{jumpDistance(x);if(ctx.hi-ctx.lo<ctx.end)setRange(ctx.pos,ctx.hi-ctx.lo)}});
  const atDistance=(m,k=ctx.ax)=>k?A.at(m,0)?.[1]:m;
  const describe=v=>ctx.ax?lapTime(v):num(v,0,' м');
@@ -232,6 +242,7 @@ async function telemetry(query,ticketAt){
    el.classList.toggle('active',g[0]<=m&&m<=g[2]);
   }
   track.move?.(p,q);
+  plotG(p);
   for(const {ch,box,min,max,labels,points} of ctx.nodes||[]){
    const vals=ch[2]==='с'?[dt]:[p?.[ch[3]],q?.[ch[3]]];
    for(let i=0;i<vals.length;i++){
@@ -332,7 +343,7 @@ async function telemetry(query,ticketAt){
  action.defaultChannels=()=>{selectedChannels=new Set(channelList.slice(0,6).map(x=>x[0]));sheet.close();draw();scrub(ctx.pos)};
  action.exportTrace=()=>{
   exportRows('telemetry',['run','segment','lap','line',...db.trace],
-   [A,B].filter(Boolean).flatMap((d,i)=>d.raw.map(p=>[d.b.s.id,d.b.seg,d.b.num,i?'B':'A',...p])));
+   [A,B].filter(Boolean).flatMap((d,i)=>d.raw.map(p=>[d.b.s.id,d.b.seg,d.b.num,i?'B':'A',...db.trace.map((_,j)=>p[j]??null)])));
  };
  action.keyboard=e=>{
   if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();play()}

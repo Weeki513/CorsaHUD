@@ -63,6 +63,10 @@ function L.solve(w,h,size,edge,density,typeSize,key,cfg)
   m.capacity=min(m.capacity,5)
   local practiceH=(cfg.graph==false and 110 or 186)+(cfg.trainingStatus==false and 0 or 26)
   m.practice=box(corner,corner,312,practiceH,small*d,.82)
+  local gY=corner+(cfg.board==false and 0 or (practiceH+8)*small*d)
+  local gK=min(small*d,max(0,(row-gY-9*k)/168))
+  m.board=cfg.board
+  if gK>0 then m.gMeter=box(corner,gY,312,168,gK,gK/k/d) end
   local stack=254+(cfg.raceTiming==false and 0 or cfg.graph==false and 117 or 193)
   local raceK=min(small*d,(row-corner-8*k)/stack)
   m.standings=box(corner,corner,312,stack,raceK,raceK/k/d)

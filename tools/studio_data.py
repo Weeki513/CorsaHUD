@@ -25,13 +25,13 @@ TURNS = {
     'Blanchimont': 'Бланшимон',
 }
 TYPES = {'.tsv': ('#CHUD', '1'), '.ch2': ('#CHENG', '2'), '.rev': ('#CHREV', '1')}
-CHANNELS = ('m ms speed gas brake steer gear rpm x z fuel abs tc valid pit drs charge').split()
+CHANNELS = ('m ms speed gas brake steer gear rpm x z fuel abs tc valid pit drs charge gLat gLong').split()
 ENGINEERING = ('time lap m speed fuel place set code pit flags penalty '
                'front rear left right suspFL suspFR suspRL suspRR life gearbox '
                'water oil segment').split() + [w+'_'+field for w in WHEELS
                                       for field in ('psi', 'surface', 'core', 'wear')]
 NEEDED = set(('row segment stampMs lap lapMs progress speed gear rpm gas brake steer bias drs charge '
-              'fuel compound valid pit previousMs previousValid sector tc abs hit gain posX posZ '
+              'fuel compound valid pit previousMs previousValid sector tc abs hit gain posX posZ gLat gLong '
               'box tyreSet compoundCode prevMs prevValid place flags penalty wheelsOut lapCutsCount totalLaps cars '
               'contact impact trafficM tcAction absAction waterC oilC').split()) | set(ENV.values()) | set(DAMAGE)
 NEEDED.update(w+'_'+field for w in WHEELS for field in
@@ -416,7 +416,7 @@ def trace(rows, length):
                     pct(r.get('gas')), pct(r.get('brake')), rounded(r.get('steer'),1), r.get('gear'),
                     rounded(r.get('rpm'),0), rounded(r.get('posX')), rounded(r.get('posZ')),
                     rounded(r.get('fuel'),3), r.get('abs'), r.get('tc'), r['valid'], r['pit'],
-                    r.get('drs'), pct(r.get('charge'))])
+                    r.get('drs'), pct(r.get('charge')), rounded(r.get('gLat'),3), rounded(r.get('gLong'),3)])
     return out
 
 

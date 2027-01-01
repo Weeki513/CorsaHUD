@@ -25,6 +25,34 @@ def delta(out, d):
     out.append(35+n)
 
 
+def forces(rows):
+    """Optional 20 Hz G pairs, encoded exactly like ch_gdata.lua."""
+    out = bytearray(b'F')
+    at = 0
+    prior = x0 = y0 = None
+    good = False
+    for row in rows:
+        t, x, y = row['lapMs'], row.get('gLat'), row.get('gLong')
+        if not 0 <= t <= 1800000:
+            return
+        while at <= t:
+            lat = lon = None
+            if at == t or (prior is None and t <= 70):
+                lat, lon = x, y
+            elif None not in (x0,y0,x,y) and 0 < t-prior <= 250:
+                w = (at-prior)/(t-prior)
+                lat, lon = x0+(x-x0)*w, y0+(y-y0)*w
+            if None in (lat,lon) or not (-8<=lat<=8 and -8<=lon<=8):
+                out.extend(b'~~~')
+            else:
+                q = (math.floor(lat*50+.5)+400)*801 + math.floor(lon*50+.5)+400
+                out.extend((35+q//8100, 35+q//90%90, 35+q%90))
+                good = True
+            at += 50
+        prior, x0, y0 = t, x, y
+    return out.decode('ascii') if good else None
+
+
 def geometry(rows, ms):
     """Match ch_trail.decode, ch_trail.events and ch_reference.unpack."""
     trail,trace=bytearray(b'X'),bytearray()
@@ -79,7 +107,7 @@ def geometry(rows, ms):
         slope,prev=q-prev,q
     if prev!=ms:
         return
-    return dict(trail=trail.decode('ascii'),trace=trace.decode('ascii'),
+    return dict(trail=trail.decode('ascii'),trace=trace.decode('ascii'),forces=forces(rows),
                 braking=','.join(edges) if edges is not None else None)
 
 
@@ -141,6 +169,8 @@ def keep(root, session, lap, rows, meta, winners):
     clean={name:session[name] for name in ('car','track','layout','patch','physics','length','offset')}
     record=dict(format='CHPR1',group=k,session=clean,lap={n:v for n,v in b.items() if v is not None})
     body=json.dumps(record,ensure_ascii=False,allow_nan=False,separators=(',',':')).encode()
+    if len(body)>131072 and record['lap'].pop('forces',None):
+        body=json.dumps(record,ensure_ascii=False,allow_nan=False,separators=(',',':')).encode()
     if len(body)>131072:
         raise ValueError('record too large')
     with tempfile.TemporaryDirectory(dir=folder,prefix='.record-') as tmp:
@@ -178,12 +208,101 @@ def preserve(root, files, winners):
         previous=key,current
 
 
+def differences(text, axes):
+    """Read the bounded second differences used by ch_reference and ch_trail."""
+    pos = [0]*axes
+    step = [0]*axes
+    u = k = 0
+    m = 1
+    for ch in text:
+        b = ord(ch)-35
+        if not 0 <= b < 56 or m > 28**6:
+            raise ValueError('ghost data')
+        u += b%28*m
+        if b >= 28:
+            m *= 28
+            continue
+        step[k] += -(u+1)//2 if u%2 else u//2
+        pos[k] += step[k]
+        if abs(pos[k]) > 100000000:
+            raise ValueError('ghost bounds')
+        yield pos[k]
+        k = (k+1)%axes
+        u, m = 0, 1
+    if k or m != 1:
+        raise ValueError('incomplete ghost')
+
+
+def projected(trail, ms):
+    """Fit acceleration in the plane of an older line, as in ch_gdata.estimate."""
+    hz = {'X':10, 'Y':10, 'Z':30, 'V':15}.get(trail[:1])
+    if not hz or len(trail)>76016:
+        return
+    raw = list(differences(trail[1:],3))
+    n = len(raw)//3
+    if not 0 <= ms-(n-1)*1000/hz <= 260+1000/hz:
+        return
+    x,z = raw[0::3],raw[2::3]
+    h = math.floor(.3*hz+.5)
+    if n < 2*h+1:
+        return
+    mx = h*(h+1)/3
+    s1 = (2*h+1)*mx
+    s2 = s1*((3*h*h+3*h-1)/5-mx)
+    weights = [(k,k*k-mx) for k in range(-h,h+1)]
+    rows=[]
+    for t in range(0,ms+1,50):
+        j = max(h,min(n-h-1,math.floor(t*hz/1000+.5)))
+        dx=dz=xx=zz=0
+        for k,w in weights:
+            dx += x[j+k]*k
+            dz += z[j+k]*k
+            xx += x[j+k]*w
+            zz += z[j+k]*w
+        ax,az = .02*xx*hz*hz/s2,.02*zz*hz*hz/s2
+        shift = t*.001-j/hz
+        vx,vz = .01*dx*hz/s1+ax*shift,.01*dz*hz/s1+az*shift
+        speed = math.hypot(vx,vz)
+        r = dict(lapMs=t)
+        if 2 <= speed <= 185 and ax*ax+az*az<=10000 and t*hz<=(n-1)*1000:
+            r.update(gLat=(vx*az-vz*ax)/(9.80665*speed),gLong=(vx*ax+vz*az)/(9.80665*speed))
+        rows.append(r)
+    return forces(rows)
+
+
+def g_reference(b):
+    """Only the progress clock and G pair stream, never ghost coordinates."""
+    ms = data.num(b.get('ms'))
+    if ms is None or not 10000<=ms<=1800000 or int(ms)!=ms:
+        return
+    ms=int(ms)
+    times=b.get('trace')
+    if isinstance(times,str) and 1500<=len(times)<=7500:
+        times=list(differences(times,1))
+    if not isinstance(times,list) or len(times) not in (200,1500) or times[-1]!=ms:
+        return
+    prev=0
+    for t in times:
+        if not isinstance(t,(int,float)) or not prev<=t<=ms:
+            return
+        prev=t
+    series=b.get('forces')
+    if (isinstance(series,str) and series.startswith('F') and len(series)%3==1
+            and 0<=ms-((len(series)-4)//3)*50<311 and re.fullmatch(r'F[#-|~]+',series)):
+        return dict(times=times, pairs=series, estimate=False)
+    if isinstance(b.get('trail'),str):
+        series=projected(b['trail'],ms)
+        if series:
+            return dict(times=times, pairs=series, estimate=True)
+
+
 def retained(root):
     """Overview references and the archive drawer never embed ghost coordinates."""
     base=root/'history'
     if not data.safe_folder(base):
         return []
     items={}
+    references={}
 
     def add(s,b,raw):
         setup={k:data.num(v) for item in raw.split(';') if '=' in item
@@ -208,13 +327,15 @@ def retained(root):
              tuple(sorted(setup.items())),env['code'],env['temp'],env['air'],env['wet'],env['grip'])
         if key not in items or item.get('ms',math.inf)<items[key].get('ms',math.inf):
             items[key]=item
+            if item.get('ms'):
+                references[key]=(b,s.get('offset'))
     for f in sorted(base.glob('driver-*.json')):
         if not data.safe_file(f,131072):
             continue
         try:
             doc=json.loads(f.read_bytes())
             car,track,layout,patch,physics,length=doc['key'].split('\t')
-            s=dict(car=car,track=track,layout=layout,patch=patch,physics=physics,length=data.num(length))
+            s=dict(car=car,track=track,layout=layout,patch=patch,physics=physics,length=data.num(length),offset=data.num(doc.get('line')))
             for b in doc['laps']:
                 if not b.get('sensorOnly') and not b.get('changed') and b.get('trail') and b.get('trace'):
                     add(s,b,doc['setups'][b['setup']-1])
@@ -253,4 +374,24 @@ def retained(root):
         if budget<0:
             break
         result.append(item)
+    # Give compact G pairs a separate budget so no saved configuration gets
+    # displaced. Prefer each car's quickest records. Keep old formats readable.
+    remaining=2**21
+    included={id(item) for item in result}
+    for key,item in sorted(items.items(),key=lambda kv:kv[1].get('ms',math.inf)):
+        if remaining<1024:
+            break
+        if id(item) not in included or key not in references or not item.get('ms'):
+            continue
+        lap,offset=references[key]
+        try:
+            ref=g_reference(lap)
+            if ref:
+                ref['offset']=data.num(offset)
+                size=len(json.dumps(ref,ensure_ascii=True))
+                if size<=remaining:
+                    item['gRef']=ref
+                    remaining-=size
+        except (ValueError,TypeError,OverflowError):
+            continue
     return result

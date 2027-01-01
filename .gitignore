@@ -37,6 +37,7 @@
 !/studio/plots.js
 !/studio/overview.js
 !/studio/compare.js
+!/studio/gmeter.js
 !/studio/race.js
 !/studio/progress.js
 !/tools/
@@ -71,6 +72,7 @@
 !/tests/studio_check.py
 !/tests/field_check.py
 !/tests/analysis.js
+!/tests/gmeter.js
 !/tests/package.py
 !/tests/versioning_check.py
 !/tests/menu_cells.py

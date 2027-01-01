@@ -11,6 +11,9 @@ function read(dir){
 }
 const raw=read(root);
 const chunks=raw.map(chunk).sort((a,b)=>a.part-b.part);
+const old=raw.map(t=>chunk(t.split('\n').map((row,i)=>i>0&&row.includes('\t')&&!row.startsWith('#')?row.split('\t').slice(0,30).join('\t'):row).join('\n')));
+assert.equal(analyse(old).total,2473);
+assert.ok(chunks.every(c=>'gLat' in c.rows[0]&&'gLong' in c.rows[0]));
 const d=analyse([...chunks].reverse());
 assert.equal(d.total,2473);
 assert.deepEqual(d.errors,[]);
@@ -55,4 +58,4 @@ const diag=analyse(raw.map(t=>chunk(t.replace('\tDRIVER\t','\tAI\t'))));
 assert.equal(diag.laps.length,2);assert.ok(diag.laps.every(l=>!l.clean));
 assert.ok(join(d.fragments[0],null,true).every(p=>Number.isFinite(p.a.lapMs)));
 assert.ok(rows.every(p=>p.a.charge===null && p.a.drs===null));
-console.log('PASS distance resampling, lap eligibility, 30 channels, 1001 points, boundaries, missing and damaged data, mismatched sessions and AI');
+console.log('PASS distance resampling, lap eligibility, legacy and extended channels, 1001 points, boundaries, missing and damaged data, mismatched sessions and AI');

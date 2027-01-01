@@ -2,7 +2,7 @@
 'use strict';
 const CHUD = (() => {
   const names = 'row segment stampMs lap lapMs progress speed gear rpm gas brake steer bias drs charge fuel compound valid pit previousMs previousValid sector slip handbrake tc abs hit gain posX posZ'.split(' ');
-  const header = names.join('\t');
+  const header = names.join('\t'), withG = names.concat('gLat','gLong');
   const int = value => Number.isSafeInteger(value);
   const finite = Number.isFinite;
   function numeric(s) {
@@ -16,7 +16,8 @@ const CHUD = (() => {
     if (!raw || raw.length>262144) throw Error('пустой или слишком большой блок');
     const lines = raw.replace(/^\uFEFF/,'').replace(/[\r\n]+$/,'').split(/\r?\n/);
     const m = lines[0].split('\t');
-    if (m.length!==13 || m[0]!=='#CHUD' || m[1]!=='1' || lines[1]!==header)
+    const columns=lines[1]===withG.join('\t')?withG:names;
+    if (m.length!==13 || m[0]!=='#CHUD' || m[1]!=='1' || (columns===names && lines[1]!==header))
       throw Error('другой формат или версия');
     const [,version,key,car,track,layout,profile,l,offset,driver,type,patch,idx]=m;
     const part=numeric(idx), length=numeric(l), start=numeric(offset);
@@ -27,9 +28,9 @@ const CHUD = (() => {
     const rows=[];
     for (let i=2;i<lines.length-1;i++){
       const fields=lines[i].split('\t');
-      if (fields.length!==names.length) throw Error('число столбцов');
+      if (fields.length!==columns.length) throw Error('число столбцов');
       const x=Object.create(null);
-      names.forEach((k,j)=>x[k]=numeric(fields[j]));
+      columns.forEach((k,j)=>x[k]=numeric(fields[j]));
       if (!int(x.row) || x.row<1 || !int(x.segment) || x.segment<1 || !finite(x.stampMs) || x.stampMs<0 ||
           (x.lap!==null && (!int(x.lap)||x.lap<0)) || (x.progress!==null && (x.progress<0||x.progress>1)) ||
           (x.lapMs!==null && (x.lapMs<0||x.lapMs>86400000)) ||

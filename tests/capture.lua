@@ -4,6 +4,7 @@ local c,s=F.car,F.sim
 function ac.getSetupSpinners() return {{name='PRESSURE_LF',value=17},{name='CAMBER_RF',value=-6}} end
 function replayCapture(mode)
   s.raceSessionType=mode
+  c.acceleration=vec3(-1.25,8,-.75)
   s.ambientTemperature=24;s.roadTemperature=30;s.roadGrip=.96
   local o=H.new(S.decode(''))
   for i=0,3 do

@@ -261,6 +261,7 @@ local function place(g,l,v,ms,alpha)
   return paint(g,alpha,Trail.brake(g.events,ms))
 end
 function M.update(o,s,c)
+  if o.guide then o.guide.meterAt=nil end
   if not o.settings.ghost or not o.settings.enabled or o.online or s.isReplayActive or s.isReplayOnlyMode
       or s.carsCount~=1 or s.raceSessionType~=1 or o.finished or not o.vehicle.driver
       or not o.settings.history or not o.settings.engineer then return M.release(o) end
@@ -358,6 +359,8 @@ function M.update(o,s,c)
   end
   local ref=L.timeAt(b.trace,l.p)
   if not ref then g.badge='Нет привязки';visible(g,false);return end
+  -- The G diagram always ends at the car's actual position on the track.
+  g.meterAt=ref
   local at,alpha=M.play(g,l,ref,o.settings,out)
   local on=alpha>.001 and place(g,l,v,at,alpha)
   visible(g,on)

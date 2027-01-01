@@ -5,7 +5,7 @@ local Ring=require('ch_ring')
 local Trail=require('ch_trail')
 local Field=require('ch_field')
 local R={}
-local header='row\tsegment\tstampMs\tlap\tlapMs\tprogress\tspeed\tgear\trpm\tgas\tbrake\tsteer\tbias\tdrs\tcharge\tfuel\tcompound\tvalid\tpit\tpreviousMs\tpreviousValid\tsector\tslip\thandbrake\ttc\tabs\thit\tgain\tposX\tposZ'
+local header='row\tsegment\tstampMs\tlap\tlapMs\tprogress\tspeed\tgear\trpm\tgas\tbrake\tsteer\tbias\tdrs\tcharge\tfuel\tcompound\tvalid\tpit\tpreviousMs\tpreviousValid\tsector\tslip\thandbrake\ttc\tabs\thit\tgain\tposX\tposZ\tgLat\tgLong'
 local function stop(r,message)
   if not r.error then U.report('telemetry',message) end
   r.error=message;r.active=false
@@ -124,6 +124,7 @@ local function row(r,v,l,c)
   cells[26]=v.cap.abs and flag(c.absInAction) or ''
   cells[27]=number(v.contactDepth,'%.5f');cells[28]=number(v.gain,'%.4f')
   cells[29]=number(pos and pos.x,'%.3f');cells[30]=number(pos and pos.z,'%.3f')
+  cells[31]=number(v.gLat,'%.3f');cells[32]=number(v.gLong,'%.3f')
   local line=table.concat(cells,'\t')
   if r.ring and (r.bytes or 0)+#line+#header+#r.meta+128>Ring.tsv then write(r,false) end
   r.lines[#r.lines+1]=line

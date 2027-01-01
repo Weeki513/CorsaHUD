@@ -36,6 +36,7 @@ python tests/field_check.py
 python tests/menu_cells.py
 python tests/library_check.py
 node tests/analysis.js dist/samples
+node tests/gmeter.js
 ```
 
 `tests/garage.lua` provides a few model profiles for an isolated checkout. The installer builds the player's actual profile list locally. Optional recorded laps can be supplied explicitly with `--audit`. Do not commit captures or builds. Test outcomes should identify synthetic checks, telemetry replay and live drives separately.

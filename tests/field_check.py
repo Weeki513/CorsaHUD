@@ -29,6 +29,7 @@ function ac.getSetupSpinners()
   return {{name='ABS',value=3},{name='CAMBER_RF',value=-6},{name='FUEL',value=30}}
 end
 F.track='test_ring';F.layout='short'
+c.acceleration=vec3(-.64,9,-.92)
 s.raceSessionType=3;s.ambientTemperature=24;s.roadTemperature=30;s.roadGrip=.96
 s.rainWetness=0;s.rainIntensity=0;s.windSpeedKmh=0
 for i=1,21 do
@@ -151,6 +152,10 @@ assert(index.errors==0 and #index.old.cars==1)
 c.pick=index.old.cars[1]
 local b=C.load(c)
 assert(b and #b.trace==1500 and b.trace[1500]==d.lap.ms)
+local D=require('ch_gdata')
+assert(D.valid(b.forces,b.ms))
+local lat,lon=D.at(b.forces,16970)
+assert(math.abs(lat-.64)<.01 and math.abs(lon+.92)<.01)
 local decoded=T.decode(b.trail,b.ms)
 assert(decoded and decoded.ground and T.events(b.braking,b.ms))
 c.layout='different'
@@ -198,6 +203,8 @@ def expiry(home, path):
     assert check_worker() in [p.read_bytes() for p in (base/'setups').glob('*.tsv')]
     db=studio.build_catalog(home,None,before,ends=ends,now=at+1)
     assert not db['runs'] and any(x.get('ms')==40000 for x in db['retained'])
+    ref=next(x['gRef'] for x in db['retained'] if x.get('ms')==40000)
+    assert not ref['estimate'] and ref['times'][-1]==40000 and ref['pairs'].startswith('F')
     assert store.cleanup(home,now=at+1)[1:]==(0,0)
 
 

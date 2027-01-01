@@ -264,7 +264,7 @@ function M.load(c)
     for _,r in ipairs(d.laps) do
       if eligible(r) and (not r.key or r.key==b.src) and r.segment==b.segment and r.lap==b.lap-1 and r.ms==b.ms
          and r.tyre==b.tyre and r.code==b.code then
-        b.trace=R.unpack(r.trace,b.ms);b.trail=r.trail;b.braking=r.braking;found=true;break
+        b.trace=R.unpack(r.trace,b.ms);b.trail=r.trail;b.braking=r.braking;b.forces=r.forces;found=true;break
       end
     end
     if not found then return end
@@ -273,14 +273,14 @@ function M.load(c)
     local ok,t=pcall(R.legacy,q,b)
     if ok and t then b.trace=t end
   end
-  if b.trail and not T.decode(b.trail,b.ms) then b.trail=nil;b.braking=nil end
+  if b.trail and not T.decode(b.trail,b.ms) then b.trail=nil;b.braking=nil;b.forces=nil end
   if b.trace and (not b.trail or not b.braking) then
-    local ok,trail,braking=pcall(T.recover,q,b)
-    if ok and trail then b.trail=trail;b.braking=braking end
+    local ok,trail,braking,forces=pcall(T.recover,q,b)
+    if ok and trail then b.trail=trail;b.braking=braking;b.forces=forces or b.forces end
   end
   if b.trace and not b.trail and pick.kind=='driver' then
-    local ok,trail,braking=pcall(T.review,q,b)
-    if ok and trail then b.trail=trail;b.braking=braking;b.review=true end
+    local ok,trail,braking,forces=pcall(T.review,q,b)
+    if ok and trail then b.trail=trail;b.braking=braking;b.forces=forces or b.forces;b.review=true end
   end
   if q.car~=c.car then
     local ok,high,low=pcall(model,c,q.car,d)

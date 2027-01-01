@@ -179,12 +179,21 @@ function M.store(c)
     if not quickest or b.ms<quickest.ms then quickest=b end
   end
   if quickest then rank[quickest]=3 end
-  local function discard(b) b.trail=nil;b.braking=nil end
+  local function discard(b) b.trail=nil;b.braking=nil;b.forces=nil end
   for _,b in ipairs(data.laps) do
     if not rank[b] then discard(b)
     else bytes=bytes+#b.trail end
   end
   local body=encode(data)
+  -- Drop optional G samples before sacrificing a stored lap or geometry.
+  -- A path with no G samples can still supply a labelled kinematic estimate.
+  if #body>limit then
+    for pass=1,3 do
+      for _,b in ipairs(data.laps) do
+        if rank[b]==pass and b.forces and #body>limit then b.forces=nil;body=encode(data) end
+      end
+    end
+  end
   -- Leave room for statistics but keep the fastest playable lap across
   -- compactions. Otherwise a full profile loses every path at once.
   local function trim(lastRank,reserve)
