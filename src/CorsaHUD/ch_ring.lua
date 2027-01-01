@@ -47,6 +47,10 @@ function M.path(r,kind,part,size)
     return r.path..string.format('/%s-%06d.',r.key,part)..kind
   end
   if size>M[kind] then return nil,'CHUNK LIMIT' end
+  if r.field and r.field.dir then
+    r.field.driverBytes=(r.field.driverBytes or 0)+size
+    return r.field.dir..string.format('/%s-%06d.',r.key,part)..kind
+  end
   local z=ring[kind]
   local i=z.first
   local path=ring.dir..string.format('/slot-%04d.',i)..kind

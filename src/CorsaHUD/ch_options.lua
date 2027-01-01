@@ -358,9 +358,17 @@ local function data(o,meters)
     if o.damageError or o.damageFile and o.damageFile.error then ui.textWrapped('Ошибка записи повреждений. См. журнал CSP.') end
   end
   toggle(cfg,'telemetry','Автозапись в Practice и Race')
+  toggle(cfg,'field','Весь заезд и траектории соперников · 48 ч')
+  if cfg.field then
+    ui.textWrapped(cfg.telemetry and cfg.history and 'Офлайн · все машины до 20 Гц, рядом до 60 Гц. В Studio выбери «Скачать заезд».'
+      or 'Для полной записи включи автозапись и личную историю.')
+    local q=r.field
+    if q and q.error then ui.textWrapped('Запись траекторий прервана · '..tostring(q.error))
+    elseif q then ui.text(string.format('Заезд   %.1f МиБ   ·   машин   %d',((q.driverBytes or 0)+q.bytes+q.total)/1048576,math.max(1,q.count))) end
+  end
   toggle(cfg,'debugAI','Сохранять диагностику ИИ отдельно')
-  scale(cfg,'maxMB','Свежие записи, МиБ',8,32,'%.0f')
-  ui.textWrapped('Новые подробные записи идут по кругу. Размер применяется со следующего заезда. Старые папки сохраняются.')
+  scale(cfg,'maxMB','Кольцевой буфер, МиБ',8,32,'%.0f')
+  ui.textWrapped('Буфер используется без полной записи и для диагностики ИИ. Подробные данные удаляются через 48 ч при запуске HUD или Studio.')
   ui.text(string.format('Подробные   %.1f МиБ   ·   прежние   %.1f',r.used/1048576,(r.legacy or 0)/1048576))
   ui.textWrapped(r.libraryError and 'Ошибка истории  ·  '..r.libraryError or 'Личная история  ·  до 8 МиБ  ·  сохраняется отдельно')
   ui.text('Состояние   '..(r.error or (r.active and (r.ai and 'ИИ' or 'Запись') or 'Ожидание')))
@@ -368,7 +376,7 @@ local function data(o,meters)
   elseif r.ext then ui.text('Инженер   '..r.ext.count..' замеров') end
   if r.key then ui.text(r.key..'  /  '..r.rows..' строк') end
   ui.textWrapped('После заезда откройте CorsaHUD Studio или 00 Аналитика.command на Mac.')
-  if cfg.telemetry and cfg.history then
+  if cfg.telemetry and cfg.history and not cfg.field then
     ui.textWrapped(r.reviewOff and 'Журнал Studio недоступен. Основная запись сохраняется отдельно.' or
       'Журнал Studio  ·  дополнительно до 16 МиБ для разбора длинных заездов.')
   end

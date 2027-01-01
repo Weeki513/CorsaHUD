@@ -3,6 +3,7 @@ local U=require('ch_utils')
 local X=require('ch_capture')
 local Ring=require('ch_ring')
 local Trail=require('ch_trail')
+local Field=require('ch_field')
 local R={}
 local header='row\tsegment\tstampMs\tlap\tlapMs\tprogress\tspeed\tgear\trpm\tgas\tbrake\tsteer\tbias\tdrs\tcharge\tfuel\tcompound\tvalid\tpit\tpreviousMs\tpreviousValid\tsector\tslip\thandbrake\ttc\tabs\thit\tgain\tposX\tposZ'
 local function stop(r,message)
@@ -27,6 +28,7 @@ function R.new()
   local r={dir=root and root..'/telemetry',used=0,rows=0,pending=0,lines={},part=0,
     active=false,block=0,segment=0,nextT=0,since=0}
   if not root then stop(r,'NO PATH');return r end
+  require('ch_retention').start(root)
   local ok,size=pcall(countBytes,r.dir)
   if ok then r.used=size else stop(r,'DISK READ') end
   return r
@@ -39,7 +41,7 @@ local function create(r,ctx,ai)
     local tag=r.ring.dir..'/last.txt'
     local previous=io.load(tag,'')
     local revision=(tonumber(previous:sub(1,#prefix)==prefix and previous:sub(#prefix+1) or '') or 0)+1
-    while io.dirExists(r.dir..'/'..prefix..revision) do revision=revision+1 end
+    while io.dirExists(r.dir..'/'..prefix..revision) or io.dirExists(U.root()..'/field/'..prefix..revision) do revision=revision+1 end
     if revision>9999 or not io.save(tag,prefix..revision,true) then return stop(r,'RECENT ID') end
     r.path=r.ring.dir;r.key=prefix..revision
   else
@@ -60,6 +62,8 @@ local function create(r,ctx,ai)
     U.clean(track.layout),ctx.profile.profile,track.length or 0,track.start or 0,ai and 'AI' or 'DRIVER',
     tostring(ctx.profile.type),U.clean(ac.getPatchVersion())},'\t')
   X.open(r,ctx)
+  local ok,err=pcall(Field.open,r,ctx.settings)
+  if not ok then r.field={error=tostring(err)};U.report('field',err) end
   U.report('telemetry',r.key..' '..(ai and 'AI diagnostic' or ctx.profile.mode)..' + CHENG2')
 end
 local function write(r,final)
@@ -87,11 +91,12 @@ function R.pause(r,final)
     local ok=pcall(write,r,final)
     if not ok then stop(r,'WRITE') end
     X.flush(r,final,true)
+    Field.flush(r,final)
     r.active=false;r.sourceSegment=nil
   end
 end
 function R.close(r)
-  R.pause(r,true);Ring.close(r);r.path=nil;r.key=nil;r.sourceSegment=nil
+  R.pause(r,true);Ring.close(r);r.path=nil;r.key=nil;r.field=nil;r.sourceSegment=nil
 end
 local function flag(v) return v and 1 or 0 end
 -- Blanks represent missing channels. Each chunk has an explicit terminal count.
@@ -135,7 +140,7 @@ function R.step(r,ctx,c,s)
   if not allow then R.pause(r);return end
   r.limit=settings.maxMB*1048576
   if (not io.move or settings.maxMB<8) and r.used>=r.limit then stop(r,'LIMIT');return end
-  if r.path and ai~=r.ai then R.close(r) end
+  if r.path and (ai~=r.ai or (r.field~=nil)~=Field.enabled(settings,ai)) then R.close(r) end
   if not r.path then create(r,ctx,ai) end
   if r.error then return end
   local now=v.stamp
@@ -147,6 +152,7 @@ function R.step(r,ctx,c,s)
   end
   r.active=true
   if now==r.lastStamp then return end
+  Field.step(r,c,s,now)
   -- Record the guide independently of the 20 Hz telemetry writer.
   if r.ext and r.ext.live and settings.history and not ai and not r.noTrail then
     local ok=pcall(Trail.sample,r,l,c,ctx,s)

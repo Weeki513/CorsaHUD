@@ -20,8 +20,10 @@ function contrast(a,b){
  return `<div class="quick"><div class="spark">${icon('trend',21)}</div><div><b>${esc(g.title)} <span class="${g.dt<=0?'good':'bad'}">${diff(g.dt)} с</span></b><p>Круг ${a.num} против ${lapTime(b.ms)} · за круг ${delta(time)} с</p></div>${compareLink(a,b,Math.round((g.x+g.to)/2),g.to-g.from+370,'Разобрать')}</div>`;
 }
 function overallMetrics(s){
- const b=s.best,refs=b?lapsFor(s).filter(x=>x!==b&&clean(x)&&x.s.date<s.date&&conditions(b,x)):[],pr=best(refs);
- const all=best(lapsFor(s).filter(x=>clean(x)&&conditions(b||anchor(s),x)));
+ const records=(db.retained||[]).filter(x=>x.ms&&x.date<s.date&&same(x.s,s)).map(x=>({...x,status:'clean',s:{...x.s,date:x.date}}));
+ const pool=lapsFor(s).concat(records);
+ const b=s.best,refs=b?pool.filter(x=>x!==b&&clean(x)&&x.s.date<s.date&&conditions(b,x)):[],pr=best(refs);
+ const all=best(pool.filter(x=>clean(x)&&conditions(b||anchor(s),x)));
  const laps=s.laps, n=laps.length,issue=lots=>lots.filter(x=>x.status==='invalid').length;
  const pace=median(laps.filter(x=>clean(x)).map(x=>x.burn));
  const high=Math.max(...laps.map(b=>b.peak||0));

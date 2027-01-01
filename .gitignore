@@ -43,6 +43,9 @@
 !/tools/manager.py
 !/tools/studio.py
 !/tools/studio_data.py
+!/tools/studio_records.py
+!/tools/studio_storage.py
+!/tools/studio_export.py
 !/tools/studio_app.py
 !/tools/garage.py
 !/tools/measure.py
@@ -64,6 +67,7 @@
 !/tests/*.lua
 !/tests/run.py
 !/tests/studio_check.py
+!/tests/field_check.py
 !/tests/analysis.js
 !/tests/package.py
 !/tests/menu_cells.py

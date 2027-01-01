@@ -113,7 +113,7 @@ def verify(pkg,base,samples,ac=None):
     print("PASS unmarked install, local edits, extra symlink and package damage refused")
 if __name__=="__main__":
     ap=argparse.ArgumentParser()
-    ap.add_argument("--zip",type=Path,default=ROOT/"distribution/CorsaHUD-3.2.0-macOS.zip")
+    ap.add_argument("--zip",type=Path,default=ROOT/"distribution/CorsaHUD-3.3.0-macOS.zip")
     ap.add_argument("--samples",type=Path)
     ap.add_argument("--ac",type=Path)
     ap.add_argument("--keep-report",type=Path)

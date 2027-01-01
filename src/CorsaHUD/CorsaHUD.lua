@@ -1,4 +1,4 @@
--- CorsaHUD 3.2.0 for AC / CSP 0.2.5. Garage changes and offline pit orders require explicit confirmation.
+-- CorsaHUD 3.3.0 for AC / CSP 0.2.5. Garage changes and offline pit orders require explicit confirmation.
 local U=require('ch_utils')
 local H=require('ch_state')
 local N=require('ch_native')
@@ -152,4 +152,4 @@ ac.onRelease(function()
   hide()
   H.finish(ctx)
 end)
-U.report('loaded','3.2.0 CSP '..tostring(ac.getPatchVersion())..' / '..tostring(ac.getPatchVersionCode()))
+U.report('loaded','3.3.0 CSP '..tostring(ac.getPatchVersion())..' / '..tostring(ac.getPatchVersionCode()))

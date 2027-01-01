@@ -68,6 +68,19 @@ local function driver(c,name)
   if file~=name then return end
   return Library.read(q,raw),q
 end
+-- Compact prior-version records are comparison paths only. They must not
+-- fabricate tyre data or change the recommendation and training libraries.
+local function retained(c,name)
+  if #name~=42 or not name:match('^line%-%x+%.json$') then return end
+  local raw=io.load(c.cache..'/records/'..name,'')
+  if not raw or #raw>131072 or #raw<80 then return end
+  local d=JSON.parse(raw)
+  if type(d)~='table' or d.format~='CHPR1' or type(d.session)~='table' or type(d.lap)~='table' then return end
+  local s,b=d.session,d.lap
+  if not allowed(c,s.car,s.track,s.layout,s.patch,s.length,s.offset,s.physics)
+    or type(b.key)~='string' or type(b.trace)~='string' or type(b.trail)~='string' then return end
+  return {laps={b}},config(c,s.car,s.physics)
+end
 local function eligible(b)
   return not b.sensorOnly and not b.changed and U.num(b.ms,10000,3600000)
     and U.num(b.tyre,0,255) and type(b.code)=='string' and #b.code<=48
@@ -213,6 +226,17 @@ function M.index(c)
     if not ok then errors=errors+1 end
     if i%16==0 and os.sleep then os.sleep(0) end
   end
+  if not c.recent and io.dirExists(c.cache..'/records') then
+    local saved={}
+    io.scanDir(c.cache..'/records','line-*.json',function(k,a)
+      if not a.isDirectory and not a.isReparsePoint and (tonumber(a.fileSize) or 0)<=131072 then saved[#saved+1]=k end
+    end)
+    for _,file in ipairs(saved) do
+      local ok,d,q=pcall(retained,c,file)
+      if ok and d then add(old,c,q,d.laps[1],'retained',file,d.laps[1].key,d)
+      elseif not ok then errors=errors+1 end
+    end
+  end
   if not c.recent and io.dirExists(c.path) then
     io.scanDir(c.path,'ch-*',function(k,a)
       if a.isDirectory and k:match('^ch%-%d+%-%d+$') and k~=c.skip then dirs[#dirs+1]=k end
@@ -231,6 +255,7 @@ function M.load(c)
   if not pick or not Profile.car(pick.car) or type(pick.src)~='string' or not pick.src:match('^ch%-%d+%-%d+$') then return end
   local d,q
   if pick.kind=='driver' then d,q=driver(c,pick.file or '')
+  elseif pick.kind=='retained' then d,q=retained(c,pick.file or '')
   else d,q=series(c,pick.src) end
   if not q or q.car~=pick.car then return end
   local b={tyre=pick.tyre,ms=pick.ms,lap=pick.lap,segment=pick.segment,src=pick.src,code=pick.code}

@@ -137,9 +137,14 @@ def metadata(a):
                 patch=label(a[11]), physics=label(a[13]) if len(a) > 13 else '')
 
 
-def collect(root, stats, include=()):
-    """Index bounded chunks by recorder ID. Slot names have no time ordering."""
-    runs = {}
+def field_folder(f):
+    if not RUN.fullmatch(f.name) or not safe_folder(f.parent) or not safe_folder(f):
+        return False
+    owner = f/'owner.txt'
+    return safe_file(owner, 80) and owner.read_bytes()==('#CorsaHUD field 1\t'+f.name).encode()
+
+
+def folders(root):
     tel = root/'telemetry'
     dirs = []
     if safe_folder(tel):
@@ -151,6 +156,17 @@ def collect(root, stats, include=()):
     if safe_folder(root/'history') and safe_folder(rev) and safe_file(rev/'owner.txt', 64):
         if (rev/'owner.txt').read_bytes().strip() == b'#CorsaHUD review 1':
             dirs.append(rev)
+    field = root/'field'
+    if safe_folder(field):
+        dirs.extend(f for f in field.iterdir() if field_folder(f))
+    return dirs
+
+
+def collect(root, stats, include=()):
+    """Index bounded chunks by recorder ID. Slot names have no time ordering."""
+    runs = {}
+    dirs = folders(root)
+    rev = root/'history/review'
     imported=set()
     for folder in include:
         folder=Path(folder).expanduser().absolute()
@@ -174,7 +190,7 @@ def collect(root, stats, include=()):
                 if a[9] != 'DRIVER':
                     stats['ai'] += 1
                     continue
-                if not external and (folder == rev) != (f.suffix == '.rev'):
+                if not external and folder.parent!=root/'field' and (folder == rev) != (f.suffix == '.rev'):
                     raise ValueError('location')
                 if not external and folder.name not in ('recent', 'review') and a[2] != folder.name:
                     raise ValueError('run')

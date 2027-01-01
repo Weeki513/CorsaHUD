@@ -26,6 +26,12 @@ function J.columns(cols)
   end
 end
 local function start(r)
+  if r.field and r.field.dir then
+    -- The full driver streams live alongside the grid. Only journal the
+    -- UI decisions here, without repeating 5 Hz measurements.
+    return {dir=r.field.dir,run=r.key,pos=1,part=0,meta=r.meta:gsub('^#CHUD\t1\t','#CHREV\t1\t'),
+      lines={},notes={},bytes=0,count=0,pending=0,id=r.ext.identity}
+  end
   local dir=U.root()..'/history'
   if not U.ensure(dir) then return end
   dir=dir..'/review'
@@ -66,7 +72,7 @@ local function flush(q,final)
   if q.count==0 and #q.notes==0 then return end
   local body=q.meta..'\t'..(q.part+1)..'\t'..q.id..'\n'..header..table.concat(q.lines)..table.concat(q.notes)..'#end\t'..q.count..'\n'
   if #body>limit or not final and q.pending>=3 then error('journal budget') end
-  local path=q.dir..string.format('/slot-%04d.rev',q.pos)
+  local path=q.dir..(q.run and string.format('/%s-%06d.rev',q.run,q.part+1) or string.format('/slot-%04d.rev',q.pos))
   q.pos=q.pos%slots+1
   q.part=q.part+1;q.changed=true
   q.lines={};q.notes={};q.bytes=0;q.count=0;q.setup=nil
@@ -91,7 +97,7 @@ local function append(r,o,b,c)
     if not q then error('journal unavailable') end
     r.review=q
   end
-  if q.failed then return end
+  if q.failed or q.run then return end
   local a=q.cells
   for i,k in ipairs(index) do
     local v=b[k]
@@ -127,7 +133,7 @@ end
 -- never wait for the OS to overwrite a tiny file on the render thread.
 local function checkpoint(q,final)
   flush(q,final)
-  if final and q.changed then
+  if final and q.changed and not q.run then
     if not io.save(q.dir..'/next.txt',tostring(q.pos),true) then error('journal pointer') end
     q.changed=nil
   end

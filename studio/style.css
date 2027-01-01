@@ -405,3 +405,34 @@ select.auto{width:auto;max-width:100%}
 }
 
 .cutLinks{flex-wrap:wrap;padding:0 18px 8px}.cutLinks .link{color:var(--bad)}
+
+/* Per-session export stays next to the selected run. */
+.save-run{display:inline-flex;align-items:center;gap:7px;font-size:13px;line-height:18px;text-decoration:none;font-weight:600}
+.save-run small{font-size:11px;font-weight:500;color:var(--low)}
+.context .save-run svg{color:var(--a)}
+@media(max-width:1260px){.context .save-run small{display:none}}
+@media(max-width:1100px){.session-head{flex-wrap:wrap}.context{align-self:center}}
+.eyebrow .field-good{color:var(--a);background:rgba(88,233,172,.09)}
+.retained-tools,.saved-info{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 22px}
+.retained-tools input{flex:1;min-width:150px}
+.saved-line{border-top:1px solid var(--stroke)}
+.saved-line summary{padding:14px 22px;display:grid;gap:12px;grid-template-columns:1.2fr 1fr .7fr 16px;align-items:center;list-style:none}
+.saved-line summary::-webkit-details-marker{display:none}
+.saved-line summary:hover{background:#ffffff06}
+.saved-line b,.saved-line small{display:block;font-size:14px;font-weight:540;overflow-wrap:anywhere}
+.saved-line small,.saved-info{font-size:12px;color:var(--muted);font-weight:400}
+.saved-line small{margin-top:4px}
+.saved-line[open] summary{background:#53eead0b}
+.saved-line[open] svg{transform:rotate(90deg)}
+.saved-line[open] button svg{transform:none}
+.saved-line dl{margin:0;padding:0 22px 18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(248px,1fr));gap:0 25px}
+.saved-line dl div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--stroke);font-size:12px}
+.saved-line dt{color:var(--muted);overflow-wrap:anywhere}
+.saved-line dd{margin:0;color:var(--fg)}
+@media(max-width:660px){
+ .libraryMeta,.libraryMeta>div{flex-wrap:wrap;gap:8px}
+ .saved-line summary{grid-template-columns:1fr 1fr 16px;padding-inline:14px}
+ .saved-line summary div:nth-child(2){grid-row:2;grid-column:1/3}
+ .saved-line summary div:nth-child(2)>*{display:inline-block;margin:0 8px 0 0}
+ .saved-line dl{grid-template-columns:1fr;padding-inline:14px}
+}

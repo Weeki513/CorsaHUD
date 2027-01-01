@@ -13,6 +13,7 @@ python -m pip install lupa==2.9
 python tests/run.py --samples dist/samples
 python tests/capture_check.py
 python tests/studio_check.py
+python tests/field_check.py
 python tests/menu_cells.py
 python tests/library_check.py
 node tests/analysis.js dist/samples
@@ -49,6 +50,8 @@ For a local preview of the HUD, run `python tools/preview.py` with Chrome instal
 | `ch_ghost.lua`, `ch_trail.lua` | Reference lap recording and practice ghost |
 | `ch_engineer.lua`, `ch_strategy.lua`, `ch_order.lua` | Planning, user approval, pit-menu verification and service checks |
 | `tools/manager.py`, `tools/garage.py` | Installation, rollback and per-installation profile generation |
+| `ch_field.lua`, `ch_retention.lua` | Offline field sampling and the 48-hour retention worker |
+| `tools/studio_export.py`, `tools/studio_storage.py`, `tools/studio_records.py` | Session-only text ZIPs, storage and playable record preservation |
 | `src/CorsaHUD/ch_review.lua` | Size-limited secondary recording for long stints and pit decisions |
 | `studio/` | Offline session browser, synchronized traces, strategy, coaching and setup views |
 | `tools/studio.py`, `tools/studio_data.py` | Import, validate, reconcile and archive measurements in standalone HTML |

@@ -4,7 +4,7 @@ import argparse, base64, datetime as dt, hashlib, json, os, re, shutil, subproce
 import garage
 
 BUNDLE = Path(__file__).resolve().parents[1]
-VERSION = "3.2.0"
+VERSION = "3.3.0"
 DOCS = Path.home()/"Documents"/"Assetto Corsa"
 APP = Path("apps/lua/CorsaHUD")
 STAMP = ".corsahud.json"
@@ -47,9 +47,9 @@ def verify(root=BUNDLE):
     spec=json.loads((root/"checksums.json").read_text(encoding="utf-8"))
     require(spec.get("version")==VERSION, "Проверьте версию комплекта.")
     files=spec["files"]
-    required=CRITICAL|{"ch-alert.wav","ch-radio.wav","ch_damage.lua","ch_clearance.lua","ch_perimeters.lua","ch_clock.lua","ch_fuel.lua","ch_notices.lua","ch_pace.lua","ch_tyres.lua","ch_engineer.lua","ch_engineer_view.lua","ch_messages.lua","ch_reference.lua","ch_ghost.lua","ch_duel.lua","ch_ghost_catalog.lua","ch_ghost_profile.lua","ch_ghost_worker.lua","ch_cue.lua","ch_trail.lua","ch_pit_worker.lua","ch_pit_type.lua","ch_pit_menu.lua","ch_pit_plan.lua","ch_order.lua","CHPit.exe","ch_archive.lua","ch_archive_worker.lua","ch_library.lua","ch_library_worker.lua","ch_ring.lua","ch_coach.lua","ch_strategy.lua","ch_pressure.lua","ch_stint.lua","ch_garage.lua","ch_capture.lua","ch_book.lua","ch_setup_compare.lua","ch_trainer.lua","ch_trainer_worker.lua","ch_corner.lua","ch_corner_store.lua","ch_circuit.lua","ch_review.lua"}
+    required=CRITICAL|{"ch-alert.wav","ch-radio.wav","ch_damage.lua","ch_clearance.lua","ch_perimeters.lua","ch_clock.lua","ch_fuel.lua","ch_notices.lua","ch_pace.lua","ch_tyres.lua","ch_engineer.lua","ch_engineer_view.lua","ch_messages.lua","ch_reference.lua","ch_ghost.lua","ch_duel.lua","ch_ghost_catalog.lua","ch_ghost_profile.lua","ch_ghost_worker.lua","ch_cue.lua","ch_trail.lua","ch_pit_worker.lua","ch_pit_type.lua","ch_pit_menu.lua","ch_pit_plan.lua","ch_order.lua","CHPit.exe","ch_archive.lua","ch_archive_worker.lua","ch_library.lua","ch_library_worker.lua","ch_ring.lua","ch_coach.lua","ch_strategy.lua","ch_pressure.lua","ch_stint.lua","ch_garage.lua","ch_capture.lua","ch_book.lua","ch_setup_compare.lua","ch_trainer.lua","ch_trainer_worker.lua","ch_corner.lua","ch_corner_store.lua","ch_circuit.lua","ch_review.lua","ch_field.lua","ch_retention.lua","ch_retention_worker.lua"}
     require(set((APP/k).as_posix() for k in required)<=files.keys(),"Неполная опись файлов.")
-    require({"tools/studio.py","tools/studio_data.py","tools/studio_app.py","00 Аналитика.command"}<=files.keys()
+    require({"tools/studio.py","tools/studio_data.py","tools/studio_app.py","tools/studio_storage.py","tools/studio_export.py","tools/studio_records.py","00 Аналитика.command"}<=files.keys()
             and all("studio/"+name in files for name in ("app.js","index.html","plots.js","compare.js","style.css","overview.js","race.js","progress.js")),
             "Неполный комплект аналитики.")
     for key, digest in files.items():
@@ -152,18 +152,26 @@ def manage(action, game=garage.DEFAULT, docs=DOCS, root=BUNDLE):
 def recent(docs):
     data=home(docs)/"telemetry"
     require(not data.is_symlink(),"Папка телеметрии оказалась ссылкой.")
-    if not data.is_dir():
-        return []
+    import studio_data
     files=[]
     size=0
     count=0
     # A rolling slot can change its session. Trust the validated CHUD header,
     # never the slot index, when ordering lap comparisons.
+    sessions={}
+    field=home(docs)/'field'
+    if studio_data.safe_folder(field):
+        for folder in field.iterdir():
+            if not studio_data.field_folder(folder):
+                continue
+            for p in folder.glob('*.tsv'):
+                m=re.fullmatch(re.escape(folder.name)+r'-(\d{6})\.tsv',p.name)
+                if m and studio_data.safe_file(p,12288):
+                    sessions.setdefault(folder.name,[]).append((int(m[1]),p))
     rolling=data/"recent"
     marker=rolling/"owner.txt"
     if (not rolling.is_symlink() and not marker.is_symlink() and marker.is_file()
             and marker.read_bytes()==b"#CorsaHUD recent 1"):
-        sessions={}
         for path in rolling.glob("slot-????.tsv"):
             if path.is_symlink() or not path.is_file() or path.stat().st_size>12288:
                 continue
@@ -175,9 +183,12 @@ def recent(docs):
                 continue
             key=head[2].decode("ascii")
             sessions.setdefault(key,[]).append((int(head[12]),path))
+    if sessions:
         for key in sorted(sessions,key=lambda k:tuple(map(int,k.split("-")[1:])),reverse=True):
             for part,path in sorted(sessions[key]):
                 raw=path.read_bytes()
+                if not raw.startswith(b"#CHUD\t1\t"+key.encode()+b"\t"):
+                    continue
                 if size+len(raw)>28*1048576 or len(files)>=4800:
                     return files
                 files.append([f"{key}-{part:06d}.tsv",base64.b64encode(raw).decode("ascii")])
@@ -185,6 +196,8 @@ def recent(docs):
             count+=1
             if count==6:
                 return files
+    if not data.is_dir():
+        return files
     dirs=[d for d in data.iterdir() if d.is_dir() and not d.is_symlink() and re.fullmatch(r"ch-\d{1,12}-\d{1,4}",d.name)]
     dirs.sort(key=lambda p:tuple(map(int,p.name.split("-")[1:])), reverse=True)
     for parent in dirs:

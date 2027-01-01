@@ -211,6 +211,10 @@ function M.recover(c,b)
   end
   local dir=c.path..'/'..b.src
   local legacy=io.dirExists(dir)
+  if not legacy and c.cache then
+    local bundle=c.cache:gsub('/history$','/field/')..b.src
+    if io.load(bundle..'/owner.txt','')=='#CorsaHUD field 1\t'..b.src then dir=bundle;legacy=true end
+  end
   if not legacy then dir=c.path..'/recent' end
   if not io.dirExists(dir) then return end
   local entries={}

@@ -4,11 +4,15 @@ import gzip
 import hashlib
 import json
 import tempfile
+import zipfile
 import time
 from collections import Counter
 from pathlib import Path
 
 import studio_data as data
+import studio_storage as storage
+import studio_records
+import studio_export
 
 MARKER = '<!-- CorsaHUD Studio · private · 1 -->'
 OPEN = '<script type="application/json" id="database">'
@@ -18,7 +22,7 @@ DETAIL = 40*1024*1024
 META = 8*1024*1024
 BUNDLE = ('index.html', 'style.css', 'app.js', 'plots.js', 'overview.js',
           'compare.js', 'race.js', 'progress.js')
-FILES = ('tools/studio.py','tools/studio_data.py','tools/studio_app.py')+tuple('studio/'+x for x in BUNDLE)
+FILES = ('tools/studio.py','tools/studio_data.py','tools/studio_app.py','tools/studio_storage.py','tools/studio_export.py','tools/studio_records.py')+tuple('studio/'+x for x in BUNDLE)
 
 
 def encode(obj):
@@ -57,7 +61,7 @@ def compact(info):
     return base64.b64encode(gzip.compress(encode(info).encode(),compresslevel=3,mtime=0)).decode('ascii')
 
 
-def build_catalog(root,game,old=None,limit=DETAIL,metadata=META,include=()):
+def build_catalog(root,game,old=None,limit=DETAIL,metadata=META,include=(),exports=None,ends=None,now=None):
     """Archive the newest measurements. Detailed traces expire before summaries."""
     old=dict(old or {})
     stats=Counter(broken=0,ai=0,read=0,cached=0,archived=0,trimmed=0,dropped=0)
@@ -65,9 +69,14 @@ def build_catalog(root,game,old=None,limit=DETAIL,metadata=META,include=()):
     history,stops,physics,seen=data.history(root,stats)
     orders=data.orders(root)
     output=[]
+    now=time.time() if now is None else now
     for k in sorted(set(sources)|set(old)|set(seen),reverse=True):
         prior=old.get(k)
         files={}
+        # An expired session must not reappear from HTML or the ghost library.
+        end=(ends or {}).get(k) or (prior or {}).get('lastRecorded') or int(k.split('-')[1])+((prior or {}).get('duration') or 0)
+        if ends is not None and end<now-storage.TTL and k not in sources:
+            continue
         if k in sources or k in seen:
             s,files=sources.get(k,(seen.get(k),{}))
             if not s['physics']:
@@ -75,7 +84,7 @@ def build_catalog(root,game,old=None,limit=DETAIL,metadata=META,include=()):
             data.names(s,game)
             sig=signature(s,files,history[k],stops[k],orders[k])
             if prior and prior.get('sig')==sig and (prior.get('data') or not files):
-                s=prior
+                s=prior.copy()
                 stats['cached']+=1
             else:
                 start=stats['broken']
@@ -100,6 +109,18 @@ def build_catalog(root,game,old=None,limit=DETAIL,metadata=META,include=()):
             continue
         if s.get('cachedOnly'):
             stats['archived']+=1
+        if exports is not None and ends is not None:
+            if k not in ends and files:
+                end=max(path.stat().st_mtime for path, hdr in files.values())
+            s['lastRecorded']=int(end)
+            s.pop('download',None)
+            if end>=now-storage.TTL:
+                try:
+                    s['download']=studio_export.prepare(root,exports,s,files,prior,end)
+                    stats['exports']+=1
+                except (OSError, ValueError, RuntimeError, KeyError, zipfile.BadZipFile) as err:
+                    stats['exportErrors']+=1
+                    print('Не собран ZIP', k, type(err).__name__)
         body=s.pop('data','')
         n=len(encode(s).encode('utf-8'))+32
         if n>metadata:
@@ -114,7 +135,7 @@ def build_catalog(root,game,old=None,limit=DETAIL,metadata=META,include=()):
         output.append(s)
     output.sort(key=lambda s:(s['date'],s['id']),reverse=True)
     stats['details']=sum(len(s['data']) for s in output)
-    return dict(format=FORMAT, created=int(time.time()), stats=stats, runs=output,
+    return dict(format=FORMAT, created=int(time.time()), stats=stats, runs=output, retained=studio_records.retained(root),
                 trace=data.CHANNELS, channels=data.ENGINEERING)
 
 
@@ -135,7 +156,14 @@ def generate(root, game, template, include=()):
     reports.mkdir(mode=0o700,parents=True,exist_ok=True)
     dest=reports/'CorsaHUD-Studio.html'
     old=previous(dest)
-    db=build_catalog(root,game,old,include=include)
+    out=reports/'exports'
+    if out.is_symlink():
+        raise ValueError('Папка выгрузок оказалась ссылкой.')
+    out.mkdir(mode=0o700,exist_ok=True)
+    now=time.time()
+    ends,removed,skipped=storage.cleanup(root,now)
+    db=build_catalog(root,game,old,include=include,exports=out,ends=ends,now=now)
+    db['stats'].update(expiredBytes=removed,protected=skipped)
     with tempfile.TemporaryDirectory(dir=reports,prefix='.studio-') as tmp:
         page=Path(tmp)/'studio.html'
         page.write_text(render(template,db),encoding='utf-8')

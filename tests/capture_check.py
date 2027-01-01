@@ -17,7 +17,7 @@ for mode in [1,3]:
   items=list(csv.DictReader([s for s in z[1:-1] if not s.startswith('#')],delimiter='\t'))
   assert z[-1]=='#end\t'+str(len(items))
   for a in items:
-   assert None not in a and None not in a.values() and len(a)==166 and a['impact'] in ('0','1')
+   assert None not in a and None not in a.values() and len(a)==168 and a['impact'] in ('0','1')
    i=int(a['row']); assert i>nextrow; nextrow=i
    assert abs(float(a['stampMs'])-float(rowmap[i]['stampMs']))<=.001
    assert a['RR_coreC']=='85' and a['RL_middleC']=='90' and a['FR_coldPSI']=='16' and a['trackC']=='30' and a['RR_flatSpot']==''

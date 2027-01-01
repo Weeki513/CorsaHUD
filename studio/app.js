@@ -102,11 +102,29 @@ function candidate(a){
 }
 function anchor(s){return s.best||s.laps.find(b=>b.ms)||s.laps[0]}
 const contextRows=(s,ref=anchor(s))=>lapsFor(s).filter(b=>clean(b)&&b.ref&&conditions(ref,b));
+function downloadRun(s){
+ const d=s.download;
+ if(!d||!/^ch-\d{1,11}-\d{1,6}$/.test(s.id))return '';
+ const file=d.file;
+ if(!/^CorsaHUD-[A-Za-z0-9_-]+\.zip$/.test(file)||!file.endsWith(s.id+'.zip'))return '';
+ const size=d.size<1000000?Math.ceil(d.size/1000)+' КБ':num(d.size/1000000,1,' МБ');
+ const count=d.cars?(d.partial?'Часть траекторий':'Траектории')+' · '+d.cars+(s.grid>d.cars?' из '+s.grid:'')+' авто':
+   s.grid>1?'Без траекторий соперников':'Телеметрия пилота';
+ const hint=[count,d.results?'Результаты AC':'','ZIP · '+size,'До '+date(d.expires)+' '+clock(d.expires)].filter(Boolean).join('   /   ');
+ const name=file;
+ return `<a class="save-run secondary" href="exports/${file}" download="${name}" title="${esc(hint)}" data-do="downloadRun" data-value="${s.id}">${icon('download',16)}Скачать заезд<small>ZIP · ${size}</small></a>`;
+}
+function fieldBadge(s){
+ const d=s.download;
+ if(!d||!(s.grid>1||d.cars>1))return '';
+ const text=d.cars?(d.partial?'Часть траекторий':'Траектории')+' · '+d.cars+(s.grid>d.cars?' из '+s.grid:'')+' авто':'Без траекторий соперников';
+ return tag(text,d.partial||!d.cars?'muted':'field-good');
+}
 function screenTitle(s,active){
- return `<div class="session-head"><div><div class="eyebrow">${tag(kind(s),'type')}<span>${fullDate(s.date)} · ${clock(s.date)}</span>${s.profile?'<i></i>'+esc(s.profile):''}${s.partial?tag('Часть данных','muted'):''}</div>
+ return `<div class="session-head"><div><div class="eyebrow">${tag(kind(s),'type')}<span>${fullDate(s.date)} · ${clock(s.date)}</span>${s.profile?'<i></i>'+esc(s.profile):''}${s.partial?tag('Часть данных','muted'):''}${fieldBadge(s)}</div>
  <div class="name"><h1>${esc(course(s))}</h1><span>${esc(s.model)}</span></div></div>
  <div class="context">${[[s.air,'air','Воздух','°C'],[s.temp,'road','Асфальт','°C'],[s.grip,'tyre','Сцепление','%'],[s.wet,'drop','Влажность трассы','%']].filter(([v])=>is(v)).map(([v,i,t,u])=>`<span title="${t}">${icon(i)}${num(u==='%'?v*100:v,0,u)}</span>`).join('')}
- ${active==='overview'?btn('Сравнить круги','compare','primary','activity'):''}</div></div>`;
+ ${downloadRun(s)}${active==='overview'?btn('Сравнить круги','compare','primary','activity'):''}</div></div>`;
 }
 let S, tab, ticket=0, cleanup=()=>{}, action={}, filters={}, hintTimer;
 function tell(text){
@@ -163,6 +181,32 @@ function exportLaps(list){
 }
 
 
+function retainedList(){
+ const items=db.retained||[];
+ const brand=x=>runs.find(r=>r.car===x.s.car)?.model||x.s.car.replaceAll('_',' ');
+ const track=x=>runs.find(r=>keyOf(r)===keyOf(x.s))?.title||x.s.track.replaceAll('_',' ');
+ const surface=x=>[x.code,is(x.temp)?num(x.temp,0,' °C'):'',is(x.wet)?(x.wet>.04?'Влажно':'Сухо'):''].filter(Boolean).join(' · ');
+ openSheet('Настройки и рекорды',`<div class="retained-tools">${btn('Заезды','history','secondary','book')}
+ <input id="savedSearch" aria-label="Поиск по сохранённым настройкам" placeholder="Трасса или машина" type="search"></div>
+ <div class="results" id="savedRows"></div>
+ ${notes('Здесь остаются параметры автомобиля и лучшие траектории. Температура указана для асфальта. У отдельных старых записей известна только траектория.')}`,true);
+ const input=$('#savedSearch');
+ function display(){
+  const term=input.value.trim().toLowerCase();
+  const rows=items.map((x,i)=>{
+   if(![brand(x),track(x),x.s.car,keyOf(x.s),x.code].join(' ').toLowerCase().includes(term))return '';
+   const spec=Object.entries(x.settings);
+   return `<details class="saved-line"><summary><div><b>${esc(track(x))}${x.s.layout?' · '+esc(x.s.layout):''}</b><small>${esc(brand(x))}</small></div>
+   <div><b>${esc(surface(x)||'Условия не записаны')}</b><small>${spec.length?'Параметров · '+spec.length:'Без настроек'}</small></div>
+   <div>${x.ms?`<b class="good">${lapTime(x.ms)}</b><small>Призрак · ${date(x.date)}</small>`:'<small>Настройки</small>'}</div>${icon('right',15)}</summary>
+   <div class="saved-info">${spec.length?btn('Скачать настройки','downloadSaved','secondary','download',i):''}
+   <span>${esc(x.s.car)} · ${esc(x.s.layout?keyOf(x.s):x.s.track)}</span></div>
+   ${spec.length?`<dl>${spec.sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>`<div><dt>${esc(keyName[k]||k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`:''}</details>`;
+  }).join('');
+  $('#savedRows').innerHTML=rows||empty('Нет совпадений','Попробуй другую трассу или машину.');
+ }
+ input.oninput=display;display();
+}
 function library(){
  const list=(name,title,values,render=x=>x)=>`<label>${title}<select name="${name}">${choice('', 'Все',!filters[name])}${[...new Set(values)].sort().map(x=>choice(x,render(x),x===filters[name])).join('')}</select></label>`;
  const dateField=(key,label)=>`<label>${label}<input type="date" name="${key}" value="${esc(filters[key])}"></label>`;
@@ -175,7 +219,7 @@ function library(){
  ${list('compound','Состав',runs.flatMap(s=>s.laps.map(b=>b.code).filter(Boolean)))}
  ${list('road','Покрытие',['Сухое','Влажное','Нет данных'])}
  <label class="check"><input type="checkbox" name="sim" ${filters.sim?'checked':''}>Условия как в выбранном заезде</label></form>
- <div class="panelHead libraryMeta"><span id="found"></span><div>${btn('Сбросить','resetHistory','link','reset')}${btn('CSV','csvHistory','secondary','download')}</div></div>
+ <div class="panelHead libraryMeta"><span id="found"></span><div>${db.retained?.length?btn('Настройки и рекорды','retained','secondary','book'):''}${btn('Сбросить','resetHistory','link','reset')}${btn('CSV','csvHistory','secondary','download')}</div></div>
  <div class="results" id="records"></div>`,true);
  const form=$('#filter');
  form.onsubmit=e=>e.preventDefault();
@@ -205,8 +249,11 @@ function guide(){
  openSheet('О данных',`<section class="guide">
  <h3>Локальный отчёт</h3><p>Обновлён ${fullDate(db.created)} в ${clock(db.created)}. Заездов — ${runs.length}. Сжатые графики занимают ${num(n.details/1048576,1,' МБ')}.</p>
  <p>После заезда снова открой <b>CorsaHUD Studio.app</b> или <b>00 Аналитика.command</b>. Страница содержит личную телеметрию. Чтобы начать архив заново, перемести файл CorsaHUD-Studio.html в другую папку. При следующем запуске доступны оставшиеся в игре записи.</p>
+ <h3>Скачать заезд</h3><p>Открой «Заезды», выбери нужный заезд и нажми «Скачать заезд». Браузер сохранит ZIP в «Загрузки», если ты не выбрал другую папку. Внутри — сводка в JSON и таблицы телеметрии. В старых записях может не быть траекторий соперников.</p>
+ <p>Подробная запись хранится 48 часов после последнего замера. При запуске CorsaHUD и Studio старые записи очищаются. Настройки и лучшие чистые круги для призрака остаются. Копии в «Загрузках» удаляешь только ты.</p>
+ ${n.protected||n.exportErrors?`<p class="warn">Пропущено при очистке — ${n.protected||0}. Ошибок выгрузки — ${n.exportErrors||0}. Исходные данные оставлены на диске.</p>`:''}
  <h3>Что вошло</h3><p>Загружено заново — ${n.read}. Повторно использовано — ${n.cached}. Сохранено из прошлого отчёта — ${n.archived}. Пропущено повреждённых фрагментов — ${n.broken}, фрагментов ИИ — ${n.ai}. Только сводки из-за лимита — ${n.trimmed}. За пределами архива — ${n.dropped}.</p>
- <p>Для новых заездов включи в CorsaHUD запись телеметрии и локальную историю. Подробная запись идёт до 20 Гц. С версии 3.0 для длинных заездов дополнительно сохраняется до 16 МиБ замеров с частотой до 5 Гц. График состояния машины сохраняет секундные точки и смены состояний. Максимум для графиков отчёта — 40 МиБ, для сводок — 8 МиБ.</p>
+ <p>Для новых заездов включи в CorsaHUD запись телеметрии и локальную историю. Подробная запись идёт до 20 Гц. «Весь заезд» сохраняет поле до 20 Гц, а рядом с игроком частота возрастает до 60 Гц. Действует только офлайн. График состояния машины сохраняет секундные точки и смены состояний. Максимум для графиков отчёта — 40 МиБ, для сводок — 8 МиБ.</p>
  <h3>Время и сравнение</h3>
  <p>Чистое время подтверждается пересечением финиша и флагами игры. Время секторов рассчитано по первому отсчёту в новом секторе. Пунктирные линии и прочерки обозначают границы или отсутствие данных. В телеметрии дельта равна времени A минус время B на той же дистанции. Отрицательная дельта означает, что A быстрее.</p>
  <p>Личный рекорд (PR) сравнивает одну машину, конфигурацию трассы, версию физики и состав. Для сопоставимых условий допускается разница до 4 °C по асфальту, 5 °C по воздуху, 1,5 п. п. по сцеплению и 4 п. п. по влажности. Учитываются множители расхода и износа, балласт и рестриктор. При неполных условиях выводится только результат сессии.</p>
@@ -229,6 +276,18 @@ function boot(){
   const k=el.dataset.do,v=el.dataset.value;
   if(k==='close')sheet.close();
   else if(k==='history')library();
+  else if(k==='retained')retainedList();
+  else if(k==='downloadSaved'){
+   const selected=db.retained[Number(v)];if(!selected)return;
+   const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(selected,null,2)],{type:'application/json'}));
+   a.href=url;a.download=('CorsaHUD-'+selected.s.track+'-'+selected.s.car+'-setup.json').replace(/[^a-zA-Z0-9_.-]/g,'_');
+   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
+  }
+  else if(k==='downloadRun'){
+   const d=byId.get(v)?.download;
+   if(!d||Date.now()>=d.expires*1000){e.preventDefault();tell('Срок хранения истёк. Открой Studio заново.')}
+   else tell('Загрузка ZIP через браузер · '+(d.cars?'траектории '+d.cars+' авто':'без траекторий соперников'));
+  }
   else if(k==='guide')guide();
   else if(k==='resetHistory'){filters={};library()}
   else if(k==='session'){sheet.close();route('overview',byId.get(v))}
@@ -260,6 +319,9 @@ async function renderPage(){
  $('#nav').innerHTML=Object.entries(tabs).map(([k,v])=>`<a href="#${k}/${S?.id||''}" ${tab===k?'aria-current="page"':''}>${v}</a>`).join('');
  document.title=(S?course(S)+' · '+tabs[tab]+' — ':'')+'CorsaHUD Studio';
  scrollTo(0,0);
+ if(!S&&db.retained?.length){
+   page.innerHTML=empty('Нет свежих заездов','После 48 часов настройки и рекордные круги хранятся отдельно.',btn('Настройки и рекорды','retained','secondary','book'));return;
+ }
  if(!S){page.innerHTML=empty('Нет доступных записей','Включи телеметрию и локальную историю CorsaHUD, заверши офлайн-заезд и снова открой «00 Аналитика.command».',btn('О данных','guide','secondary','info'));return}
  try{
   const render={overview,compare:(...v)=>telemetry(...v),coach:(...v)=>coach(...v),race:(...v)=>race(...v),progress:(...v)=>progress(...v),setup:(...v)=>setups(...v)}[tab];
