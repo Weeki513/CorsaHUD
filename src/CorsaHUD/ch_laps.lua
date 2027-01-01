@@ -158,12 +158,12 @@ local function strategy(l,v,c,s,settings,profile)
     l.remaining=remain
     if rate and fuel and remain>0 then
       l.arrival=fuel-rate*remain
-      local margin=l.arrival-rate*settings.reserve
+      local margin=l.arrival-rate*Race.reserve(settings,remain,l.burnN,l.spread)
       l.margin=margin
       l.need=max(0,-margin)
     end
   end
-  l.low=(l.range and l.range<1+settings.reserve and (not l.arrival or l.arrival<0)) or
+  l.low=(l.range and l.range<1+(settings.reserve or .5) and (not l.arrival or l.arrival<0)) or
     (not rate and fuel and v.tank and fuel<v.tank*.045 and s.fuelConsumptionRate~=0)
   local start,finish=s.pitWindowStartTime,s.pitWindowEndTime
   if num(finish,1) and num(start,0) and finish>start then

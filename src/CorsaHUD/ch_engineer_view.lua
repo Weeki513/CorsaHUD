@@ -124,6 +124,10 @@ local function info(o)
     d.announced=true
     require('ch_utils').report('coach shown',string.format('%s / at=%.3f / delay=%.3fs',d.id,o.t,o.t-(d.at or o.t)))
     if d.id=='coldAxle' then o.coach.warnedCold=true end
+    if d.id=='wear' and o.forecast and o.forecast.wear and d.args.set==o.tyreSet then
+      o.forecast.wear.shown=o.t
+    end
+    if d.id=='save' and o.laps.raceFuel then o.laps.raceFuel.advised=true end
     Notices.play(o,false,'coach-'..d.id)
   end
   local screen=o.engineer and o.engineer.screen

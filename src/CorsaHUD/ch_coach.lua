@@ -56,7 +56,7 @@ local function compare(d,o,g)
     add(d,'bias','БАЛАНС ТОРМОЗОВ',fmt('Сейчас %.1f%%   ·   в серии %.1f%%',v.bias,best.bias),'НА ТРАССЕ  ·  Сравни на прямой',3)
   end
   if best.ers and v.ersMode and best.ers~=v.ersMode and v.charge and v.charge<.12 then
-    add(d,'ers','НИЗКИЙ ЗАРЯД ERS',fmt('Режим %d   ·   в серии %d',v.ersMode,best.ers),'НА ТРАССЕ  ·  Проверь расход энергии',3)
+    add(d,'ers','НИЗКИЙ ЗАРЯД ERS',fmt('Режим %d   ·   в серии %d',v.ersMode+1,best.ers+1),'НА ТРАССЕ  ·  Проверь расход энергии',3)
   end
 end
 -- Unlike instantaneous tread colours, report a persistent cold axle only
@@ -135,13 +135,13 @@ local function evaluate(d,o,g)
       end
     end
   end
-  if o.forecast and o.forecast.remaining and o.laps.rate and v.fuel and not o.laps.plan then
-    local laps=o.forecast.remaining+(o.settings.reserve or 0)
+  if o.forecast and o.forecast.saveFuel and o.forecast.remaining and o.laps.rate and v.fuel and not o.laps.plan then
+    local laps=o.forecast.remaining
     if laps>1 and v.fuel>0 then
       local goal=v.fuel/laps
       if goal<o.laps.rate and goal>=o.laps.rate*.93 then
         add(d,'save','МОЖНО СЭКОНОМИТЬ',fmt('Цель %.2f  ·  сейчас %.2f л/круг',goal,o.laps.rate),
-          'ДО ФИНИША  ·  С учётом резерва',4,{target=goal,actual=o.laps.rate})
+          'ДО ФИНИША  ·  Без дополнительного пита',4,{target=goal,actual=o.laps.rate})
       end
     end
   end
@@ -208,6 +208,10 @@ function C.update(o,c,slow)
   local dt=U.clamp(o.t-d.last,0,.4)
   d.time=o.t;d.last=o.t
   if d.tip and o.t>=d.untilTime then d.tip=nil end
+  if not (o.forecast and o.forecast.saveFuel) then
+    if d.nextTip and d.nextTip.id=='save' then d.nextTip=nil end
+    if d.tip and d.tip.id=='save' and not d.tip.announced then d.tip=nil end
+  end
   local g=B.current(o)
   if not d.intro and o.t<45 and g and g.fast then personal(d,g,o);d.intro=true end
   if o.started and dt>0 then consume(d,o,c,dt,slow~=false) end
@@ -219,6 +223,14 @@ function C.update(o,c,slow)
   if v.pitLane or v.pitBox then d.nextTip=nil;d.tip=nil;d.coldAxis=nil;return end
   -- Confirmation and duplicate suppression belong to diagnosis. Steering,
   -- pedals and nearby cars never retract or suspend a confirmed message.
+  local wear=o.forecast and o.forecast.wearTip
+  if wear and not wear.shown and not d.tip and o.settings.trainerMode~=1 then
+    local wheel=names[wear.corner]
+    local args={corner=wear.corner,wheel=wheel,percent=wear.percent,fast=wear.fast,set=wear.set}
+    local body=fmt('%s  ·  износ %d%%',wheel,wear.percent)
+    d.nextTip=Messages.advice('wear','ИЗНОС ШИН',body,'НА ТРАССЕ  ·  Береги шины',5,o.t,args)
+    d.recent.wear=d.nextTip
+  end
   if not d.tip and d.nextTip then
     d.tip=d.nextTip;d.log[d.tip.id]=o.t;d.nextTip=nil
     d.untilTime=o.t+Messages.coachSeconds

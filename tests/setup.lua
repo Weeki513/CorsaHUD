@@ -84,7 +84,11 @@ function ac.tryToOpenRaceMenu(tab) assert(tab=='setup');openCount=openCount+1;re
 function ac.getSetupSpinners() return spin end
 function ac.getSetupSpinnerValue(k) return spin[k].value end
 function ac.setSetupSpinnerValue(k,n)
-  assert(editable and s.isInMainMenu and (k~='FUEL' or s.raceSessionType==3))
+  assert(editable and s.isInMainMenu)
+  if k=='FUEL' then
+    assert(c.lapCount==0 and c.speedKmh<1 and not s.isOnlineRace and not s.fixedSetup)
+    assert(s.raceSessionType==1 or s.raceSessionType==2 or s.raceSessionType==3 and not s.isSessionStarted)
+  end
   writeCount=writeCount+1;spin[k].value=n
   if k=='COMPOUND' then c.compoundIndex=n end
   return true
@@ -211,4 +215,34 @@ assert(not a.setupDone and a.garage.choice and not a.garage.choice.fuel)
 tap(a);editable=true;tick(a);tick(a,120)
 assert(a.garage.confirmed and spin.FUEL.value==43 and spin.ABS.value==5)
 assert(spin.SPRING_RATE_RF.value==122 and spin.SPRING_RATE_LF.value==120)
+-- In a timed garage AC has already started the clock before the car moves.
+-- Refresh a shrinking load on screen; only R3 can actually write it.
+function ac.getSession() return {durationMinutes=10,laps=0} end
+local function timed(kind)
+  local x,h=reset(false)
+  x.settings.practiceFuel=true;x.settings.qualifyingFuel=true;x.settings.adaptiveFuel=true
+  s.raceSessionType=kind;s.isSessionStarted=true;s.sessionTimeLeft=575000
+  h.burn=2.6;h.burnN=8;h.spread=.02;h.fast={ms=92000}
+  return x
+end
+for kind=1,2 do
+  a=timed(kind);a.session=kind-1;a.t=0;c.speedKmh=5;tick(a)
+  assert(not a.setupDone and writeCount==0)
+  c.speedKmh=0;tick(a)
+  c.speedKmh=3;tick(a);assert(not a.setupDone and not a.garage.active)
+  c.speedKmh=0;tick(a)
+  assert(a.garage.choice.fuel.want==19 and writeCount==0)
+  s.sessionTimeLeft=524000;tick(a)
+  assert(a.garage.choice.fuel.want==16 and writeCount==0)
+  tap(a);tick(a,150)
+  assert(a.garage.confirmed and spin.FUEL.value==16 and a.startCheck.load.want==16)
+  stick(a,-1,0);tap(a);tick(a,120)
+  assert(a.garage.returned and spin.FUEL.value==30)
+  a=timed(kind);tick(a);spin.FUEL.value=22;tick(a,500);tick(a,500)
+  assert(a.garage.choice and not a.garage.choice.fuel)
+  tap(a);tick(a,140);assert(spin.FUEL.value==22)
+  a=timed(kind);tick(a);c.lapCount=1
+  local ok=G.apply(s,{{k='FUEL',was=30,want=5,refuel=true}})
+  assert(not ok and writeCount==0)
+end
 return 'OK matched pairs, controls, setup consent, grid tab, undo, trials, aborted writes, history and first estimates'

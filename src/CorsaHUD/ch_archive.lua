@@ -18,6 +18,16 @@ local function median(a)
   local n=#a
   if n>0 then table.sort(a);return .5*(a[math.floor((n+1)/2)]+a[math.floor(n/2)+1]) end
 end
+-- All statistics stay in the history worker. Interpolate P90 on the same
+-- matched, clean full laps as the median; never use a PR's tank level.
+local function consumption(a)
+  local typical=median(a)
+  if #a<2 or not typical or typical<=0 then return typical end
+  local idx=1+(#a-1)*.9
+  local lo=math.floor(idx)
+  local high=a[lo]+(a[lo+1]-a[lo])*(idx-lo)
+  return typical,max(0,high/typical-1)
+end
 local function options(str)
   local v={}
   for key,s in (str or ''):gmatch('([%w_%-]+)=([^;]+)') do
@@ -266,7 +276,7 @@ function A.aggregate(out,t,c,key)
       out.total=out.total+1
       -- A fuel load should not suppress its own evidence on a restart.
       -- Only this estimate pools different starting loads and compounds.
-      if (c.race or c.startSetup) and not b.changed and not b.unstable and matches(b,c,true)
+      if (c.race or c.startSetup or c.timedRun) and not b.changed and not b.unstable and matches(b,c,true)
         and b.burn and b.burn>.01 and b.burn<=(c.tank or 2000)
         and b.fuelRate and c.fuelRate and c.fuelRate>0 and b.ms>=10000 then
         local pool=out.startFuel or {rates={},fastest=b.ms}
@@ -355,7 +365,7 @@ local function finishGroup(g)
     for i=1,4 do g.typicalCore[i]=median(g.thermal[i]) end
   end
   g.thermal=nil
-  g.wearN=#g.wear;g.burnN=#g.burn;g.burn=median(g.burn);g.wear=median(g.wear);g.ms=median(g.times);g.times=nil
+  g.wearN=#g.wear;g.burnN=#g.burn;g.burn,g.spread=consumption(g.burn);g.wear=median(g.wear);g.ms=median(g.times);g.times=nil
   g.slope={};g.offset={};g.gainN={};g.scatter={}
   for j=1,4 do g.gainN[j]=#g.gain[j];g.gain[j]=median(g.gain[j]);g.slope[j],g.offset[j],g.scatter[j]=calibration(g.points[j]) end
   g.points=nil
@@ -363,7 +373,7 @@ end
 function A.finish(out)
   local pool=out.startFuel
   if pool then
-    pool.n=#pool.rates;pool.rate=median(pool.rates);pool.rates=nil
+    pool.n=#pool.rates;pool.rate,pool.spread=consumption(pool.rates);pool.rates=nil
     if pool.n<2 then out.startFuel=nil end
   end
   out.pitLoss=median(out.transit);out.stops=#out.transit;out.transit=nil

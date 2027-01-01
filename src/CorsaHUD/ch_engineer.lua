@@ -65,7 +65,7 @@ local function status(o,a)
     damage=max(damage,v.damage[i] or 0)
   end
   local rem=remaining(o)
-  local fuel=rem and rem>0 and l.range and l.range<rem+(o.settings.reserve or 0)
+  local fuel=rem and rem>0 and l.range and l.range<rem
   local f=o.forecast
   local practice=o.profile.type==1
   local low=l.low
@@ -81,8 +81,7 @@ local function status(o,a)
       and not f.noFuel and f.practiceTarget-f.arrival>=.5 or false
     fuel=low
   end
-  local life=f and f.tyres or l.tyreLife
-  local wear=rem and life and life<rem
+  local wear=f and f.wearDue and not worn and not puncture
   local engine=q and q.engine==1
   local gearbox=q and q.gear==1
   local psi,changes=Strategy.pressure(o,a)
@@ -114,7 +113,7 @@ local function status(o,a)
   local why=puncture and 'Прокол' or engine and 'Повреждён двигатель' or gearbox and 'Коробка передач' or called and 'Вызов в боксы' or low and 'Мало топлива'
     or wet and 'Смена условий' or worthwhile and susp and 'Подвеска'
     or worthwhile and bodyDamage and (q.pullLow and 'Хуже разгон' or 'Кузов') or worn and 'Износ шин' or fuel and 'Топливо до финиша'
-    or wear and 'Ресурс шин' or required and 'Окно пит-стопа' or psi and 'Давление шин' or due and 'Плановый пит'
+    or wear and 'Износ шин' or required and 'Окно пит-стопа' or psi and 'Давление шин' or due and 'Плановый пит'
   a.reason=why;a.puncture=puncture;a.susp=susp;a.damage=damage;a.psi=psi
   a.repair=repair and (susp or bodyDamage) or false
   a.engine=engine;a.gearbox=gearbox
@@ -323,6 +322,16 @@ function E.confirm(o)
     compose(o,a,a.mode);show(o,a,'edit');return
   end
   if a.dead then E.close(o);return end
+  if o.profile.type==3 and not p.retract and not p.fuelEdit and p.mode~=3 and (p.fuel or 0)>0 then
+    local shown=p.fuel
+    refreshFuel(o,p)
+    if p.fuel~=shown then
+      if p.fuel==0 and p.tyre==0 and p.body==1 and not p.susp and not p.engine then
+        E.close(o)
+      else show(o,a,'edit') end
+      return
+    end
+  end
   if a.needsFuel and (not p.fuel or p.fuel==0) and not p.fuelEdit and o.profile.type==1 then
     refreshFuel(o,p)
     show(o,a,'edit');a.cursor=3;a.empty=not p.fuel or p.fuel==0
@@ -332,7 +341,7 @@ function E.confirm(o)
     -- A plan can go stale even while the driver holds R3. Never withdraw
     -- the existing order on a stale forecast or after another intervention.
     local f=o.forecast
-    if Race.current(o) and f.surplus and f.rate and f.surplus>=max(.3,o.settings.reserve or 0)*f.rate
+    if Race.current(o) and f.surplus and f.rate and f.surplus>=Race.releaseMargin(o)*f.rate
         and not f.raceDue and Order.recall(o,a.saved) then
       Journal.note(o,a,'withdraw');E.close(o);return
     end
@@ -621,6 +630,7 @@ function E.reset(o)
 end
 function E.available(o)
   return o.settings.engineer and o.started and not o.finished and not o.online and o.vehicle.driver
+    and Order.supported(o.profile.type)
 end
 function E.update(o,s,slow)
   if not E.available(o) then
@@ -676,6 +686,10 @@ function E.update(o,s,slow)
       if a.saved and a.saved.lap and o.laps.lap and o.laps.lap>a.saved.lap then
         a.saved=nil;a.mask=nil;E.close(o)
       end
+      if a.screen=='offer' and not a.revisionTitle and mask==0 and not a.edited
+          and a.mask and floor(a.mask/32)%2==1 then
+        E.close(o);a.mask=0
+      end
       if mask~=a.sample then a.sample=mask;a.since=t end
       if a.folded and (a.dead or mask==0 and not a.edited) then a.folded=nil end
       if not a.urgent and t-a.since<3 then
@@ -706,7 +720,7 @@ function E.update(o,s,slow)
         if o.settings.warn and revise.unreachable then Notices.play(o,true,'engineer') end
       end
       if a.screen=='offer' and a.plan.retract and (not Order.canRecall(o,a.saved) or not f or f.raceDue
-          or not f.surplus or not f.rate or f.surplus<max(.3,o.settings.reserve or 0)*f.rate) then
+          or not f.surplus or not f.rate or f.surplus<Race.releaseMargin(o)*f.rate) then
         E.close(o);a.driftShown=nil
       end
       if a.screen=='offer' and not a.revisionTitle then

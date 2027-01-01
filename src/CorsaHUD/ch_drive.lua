@@ -65,7 +65,7 @@ local function bias(v,line,col)
   end
 end
 -- The widths are fixed for a given equipment mask. Activation changes ink only.
-local weights={1.19,1.37,1.48,1,.75,.82,.86,.62,1.55}
+local weights={1.19,1.71,1.48,1,1.07,1.2,1.2,.62,1.55}
 local function slots(v,mask)
   local list,total={},0
   for j=1,9 do
@@ -94,8 +94,17 @@ local function cell(r,label,value,col,part,accent)
   P.right(x,97,wl,38,label,size,left)
   P.text(x+wl+gap,97,w-wl-gap,38,value,size,col)
 end
+-- The controller range belongs to this car. Cache the label per slot so
+-- even rapid ABS/TC activation only changes colour, never text or layout.
+local function level(r,label,n,limit,active)
+  if r.n~=n or r.limit~=limit then
+    r.n=n;r.limit=limit
+    r.caption=label..' '..P.int(n)..(limit and limit>=n and '/'..P.int(limit) or '')
+  end
+  cell(r,r.caption,nil,active and C.ink or n==0 and C.quiet or C.paper,0,active and C.amber)
+end
 local function equipment(v,foot,col)
-  local mask=(v.cap.drs and 1 or 0)+(v.cap.ers and (v.deploy or v.charging or v.ersName) and 2 or 0)
+  local mask=(v.cap.drs and 1 or 0)+(v.cap.ers and (v.deploy or v.charging or v.ersMode or v.ersName) and 2 or 0)
       +((v.pitLimit or v.pitManual) and 4 or 0)+(v.cap.ers and v.charge and 8 or 0)
       +(v.tc and 16 or 0)+(v.tc2 and 32 or 0)+(v.abs and 64 or 0)+(v.cap.hand and v.hand and 128 or 0)
   if foot then mask=mask+256 end
@@ -110,7 +119,15 @@ local function equipment(v,foot,col)
   if r[2] then
     local push=v.deploy and v.deploy>.02
     local label=push and 'DEPLOY' or v.charging and 'REGEN' or v.ersName or 'IDLE'
-    cell(r[2],'ERS',label,push and C.green or v.charging and C.blue or C.mid,.37)
+    local slot=r[2]
+    -- Delivery modes are indexed from zero in AC. Display the position
+    -- in the selector while preserving the name and live deployment state.
+    if slot.mode~=v.ersMode or slot.limit~=v.ersMax then
+      slot.mode=v.ersMode;slot.limit=v.ersMax
+      slot.caption=v.ersMode and v.ersMax and v.ersMax>1
+        and 'ERS '..P.int(v.ersMode+1)..'/'..P.int(v.ersMax) or nil
+    end
+    cell(slot,slot.caption or 'ERS',label,push and C.green or v.charging and C.blue or C.mid,slot.caption and .45 or .37)
   end
   if r[3] then
     local on=v.pitActive or v.pitWorking
@@ -121,16 +138,16 @@ local function equipment(v,foot,col)
     local color=v.charge<.12 and C.amber or v.charging and C.blue or C.green
     cell(r[4],'SOC',P.int(v.charge*100)..'%',color,.47)
   end
-  if r[5] then cell(r[5],'TC',P.int(v.tc),v.tcActive and C.ink or v.tc==0 and C.quiet or C.paper,.57,v.tcActive and C.amber) end
-  if r[6] then cell(r[6],'TC2',P.int(v.tc2),v.tcActive and C.amber or C.paper,.62) end
-  if r[7] then cell(r[7],'ABS',P.int(v.abs),v.absActive and C.ink or v.abs==0 and C.quiet or C.paper,.63,v.absActive and C.amber) end
+  if r[5] then level(r[5],'TC',v.tc,v.tcMax,v.tcActive) end
+  if r[6] then level(r[6],'TC2',v.tc2,v.tc2Max,v.tcActive) end
+  if r[7] then level(r[7],'ABS',v.abs,v.absMax,v.absActive) end
   if r[8] then cell(r[8],'HB',nil,v.hand>.03 and C.ink or C.mid,0,v.hand>.03 and C.amber) end
   if r[9] then cell(r[9],foot,nil,col) end
   return true
 end
 function D.draw(o)
   local v,design=o.vehicle,o.profile.design
-  local any=v.cap.drs or v.cap.ers and (v.deploy or v.charging or v.ersName or v.charge)
+  local any=v.cap.drs or v.cap.ers and (v.deploy or v.charging or v.ersMode or v.ersName or v.charge)
       or v.pitLimit or v.pitManual or v.tc or v.tc2 or v.abs or v.cap.hand and v.hand
   local line,col=feature(o,v,design)
   local sparse=not (v.cap.drs or v.cap.ers or v.tc or v.tc2 or (v.abs and v.cap.hand))

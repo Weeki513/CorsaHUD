@@ -5,6 +5,7 @@ local Book=require('ch_book')
 local Pressure=require('ch_pressure')
 local Tyres=require('ch_tyres')
 local Plan=require('ch_setup_plan')
+local Race=require('ch_race_fuel')
 local Check=require('ch_setup_check')
 local G={}
 local names={'ПЛ','ПП','ЗЛ','ЗП'}
@@ -64,6 +65,13 @@ local function restore(s,edits,count)
   local ok,done=pcall(rollback)
   return ok and done
 end
+-- Practice and qualifying clocks already run at the entry list. Only
+-- the stationary, pre-departure menu may commit a proposed starting load.
+local function starting(s,c)
+  local kind=s.raceSessionType
+  return s.isInMainMenu and c and (c.lapCount or 0)==0 and (c.speedKmh or 100)<1
+    and (kind==1 or kind==2 or kind==3 and not s.isSessionStarted)
+end
 function G.apply(s,changes,undo)
   if not G.can(s) then return nil,'Доступно только в открытом гараже офлайн' end
   local ok,t=pcall(spinners)
@@ -73,7 +81,7 @@ function G.apply(s,changes,undo)
     local was,want=r.was,r.want
     if undo then was,want=want,was end
     if seen[r.k] or not writable(t[r.k],want) or t[r.k].value~=was or r.k=='COMPOUND' and (not r.compound or not s.isInMainMenu or s.raceSessionType~=1 and s.raceSessionType~=3)
-      or r.k=='FUEL' and (not r.refuel or not s.isInMainMenu or s.raceSessionType~=3 or s.isSessionStarted) then
+      or r.k=='FUEL' and (not r.refuel or not starting(s,ac.getCar(0))) then
       return nil,'Значения изменились  ·  Проверь список'
     end
     seen[r.k]=true
@@ -142,7 +150,7 @@ end
 -- the setup tab accepts changes. Opening that tab is part of the R3 tap,
 -- never a side effect of a preview. Only AC can grant write permission.
 local function canOpen(s,c)
-  return s.isInMainMenu and not s.isSessionStarted and not s.isSessionFinished
+  return starting(s,c) and not s.isSessionFinished
     and not s.isOnlineRace and not s.fixedSetup and not s.isReplayActive and not s.isReplayOnlyMode
     and not c.isAIControlled and (c.lapCount or 0)==0 and (c.speedKmh or 100)<1
     and ac.tryToOpenRaceMenu and ac.getSetupSpinners and ac.isSetupAvailableToEdit
@@ -176,7 +184,7 @@ local function confirm(o,s,c,a,now,opened)
       or (s.rainIntensity or 0)>.01 or (s.rainWater or 0)>.025
       or U.tyre(0,choice.idx)~=choice.code then return cancel(o,a,'Состав изменился · настройка отменена') end
   end
-  if choice.fuel and (o.settings.startFuel==false or s.fuelConsumptionRate==0 or s.raceSessionType~=3) then
+  if choice.fuel and (not Race.enabled(o.settings,s.raceSessionType) or s.fuelConsumptionRate==0 or not starting(s,c)) then
     a.offer=nil;a.choice=nil;clearInput(a);return
   end
   if not G.can(s) then
@@ -279,23 +287,25 @@ end
 function G.prepare(o,s,c)
   local queued=o.setupPending
   if queued then
-    if not s.isInMainMenu or s.isSessionStarted then o.setupPending=nil;return end
+    if not starting(s,c) then o.setupPending=nil;return end
     if os.preciseClock()<queued.at then return end
     o.setupPending=nil;o.setupDone=nil;o.garage={due=0,locked=queued.locked}
     if o.rec and o.settings.history then Book.read(o,s,c,true) end
   end
   if o.setupDone then return end
   local cfg,a=o.settings,o.garage
-  -- AC can expose the old car's motion for a few frames on a restart,
-  -- including a reset pulse with the car already in the setup menu.
-  if not s.isSessionStarted and not s.isSessionFinished and (s.isInMainMenu or not a)
+  -- A reset pulse can expose the previous speed/lap counter for several
+  -- menu frames, including between weekend sessions with a running clock.
+  -- Never apply during that pulse or permanently dismiss the new preview.
+  local initial=s.isInMainMenu and (a or o.session~=nil and o.t==0)
+  if not s.isSessionFinished and (initial or not s.isSessionStarted and not a)
     and ((c.speedKmh or 0)>=1 or (c.lapCount or 0)>0) then
     if a then a.active=nil;a.opening=nil;clearInput(a) end
     return
   end
   if not cfg.enabled or not cfg.engineer or not cfg.autoSetup or s.isOnlineRace or s.fixedSetup
     or s.isReplayActive or s.isReplayOnlyMode or c.isAIControlled or s.isLookingAtSessionResults or s.isSessionFinished
-    or (s.raceSessionType~=1 and s.raceSessionType~=3) then return cancel(o,a) end
+    or (s.raceSessionType~=1 and s.raceSessionType~=2 and s.raceSessionType~=3) then return cancel(o,a) end
   if (c.speedKmh or 0)>=1 or (c.lapCount or 0)>0 or not s.isInMainMenu and (s.isSessionStarted or o.visible or a and a.offer) then
     return cancel(o,a,a and a.verify and 'Выезд до повторной сверки' or nil)
   end
@@ -303,7 +313,7 @@ function G.prepare(o,s,c)
     local now=os.preciseClock()
     local ui=ac.getUI()
     if not s.isInMainMenu or not s.isWindowForeground or s.isPaused or not c.physicsAvailable
-      or ui.uiHidden or ui.wantCaptureKeyboard or s.isSessionStarted or a.pending
+      or ui.uiHidden or ui.wantCaptureKeyboard or not starting(s,c) or a.pending
       or cfg.history and o.book and not sameWeather(o.book.query,s) then
       return cancel(o,a,'Настройка отменена')
     end
@@ -348,7 +358,10 @@ function G.prepare(o,s,c)
   end
   local dry=U.num(s.rainWetness,0,.05) and (s.rainIntensity or 0)<.01 and (s.rainWater or 0)<.025 or false
   local prefs=(cfg.tryCompound and 1 or 0)+(cfg.setupTrials and 2 or 0)+(cfg.telemetry and 4 or 0)
-    +(cfg.startFuel~=false and 8 or 0)+(cfg.reserve or .5)*160
+    +(Race.enabled(cfg,s.raceSessionType) and 8 or 0)+(cfg.adaptiveFuel and 16 or 0)+(cfg.reserve or .5)*320
+  local fuel=a.offer and a.offer.fuel
+  if fuel and fuel.duration and s.raceSessionType~=3 and not a.pressed
+    and fuel.laps~=Race.timedLaps(s,fuel.duration,fuel.pace) then a.offer=nil end
   if not a.offer or a.bookData~=(b and b.data) or dry~=a.dry or a.prefs~=prefs then
     local list=spinners()
     if changed(a.baseline,list) then return review(o,a,list) end
@@ -563,11 +576,11 @@ function G.draw(o)
       else a.status='Настройки изменились  ·  Обнови историю' end
     end
   end
-  if s.isInMainMenu and not s.isSessionStarted and s.raceSessionType==3 then
+  if starting(s,ac.getCar(0)) then
     local fuel=Plan.fill(o,s,ac.getCar(0),a.live,g,true)
     if fuel then
       local source=(fuel.source=='AC' or fuel.source=='model') and 'Оценка AC' or 'По истории'
-      ui.textWrapped(fmt('%s %.2f л/круг  ·  На гонку %d л',source,fuel.rate,fuel.need))
+      ui.textWrapped(fmt('%s %.2f л/круг  ·  На заезд %d л',source,fuel.rate,fuel.need))
       if fuel.short then ui.textWrapped('Понадобится долив  ·  максимум на старте '..fuel.want..' л') end
       if fuel.was~=fuel.want and G.can(s) and not a.pending and ui.button('Сверить заправку') then
         a.pending={{k='FUEL',was=fuel.was,want=fuel.want,refuel=true}}

@@ -45,7 +45,7 @@ function M.finish(o)
   o.damageFile=nil;o.damageError=nil;o.damageSegment=1
   Engineer.reset(o);Order.reset(o)
   o.duel=nil;o.trainer=nil;o.coach=nil;o.book=nil;o.stint=nil;o.forecast=nil;o.garage=nil;o.setupDone=nil;o.garageR3=nil
-  o.setupPending=nil;o.setupNotice=nil;o.startCheck=nil;o.startRestart=nil;o.startBurn=nil
+  o.setupPending=nil;o.setupNotice=nil;o.startCheck=nil;o.startRestart=nil;o.startBurn=nil;o.startLoad=nil;o.lapEstimate=nil
   Notices.release(o)
   Cache.clear(o)
   if o.rec then U.safe('close',R.close,o.rec) end
@@ -190,7 +190,11 @@ function M.update(o,s)
     if not protect(o,'comparison',Duel.sync,o,s) then o.laps.duel=nil end
   end
   if slow and s.raceSessionType==3 then
-    o.laps.seed=Race.seed(o) or o.startBurn
+    local seed,n,spread=Race.seed(o)
+    local load=o.startLoad
+    o.laps.seed=seed or o.startBurn
+    o.laps.burnN=n or load and load.n
+    o.laps.spread=seed and spread or load and load.spread
   end
   local timeOk=protect(o,'laps',L.update,o.laps,v,c,s,o.profile,o.settings,o.t,slow)
   if o.settings.ghost or o.guide then

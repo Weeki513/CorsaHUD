@@ -3,6 +3,7 @@
 local B=require('ch_book')
 local Pressure=require('ch_pressure')
 local Race=require('ch_race_fuel')
+local Wear=require('ch_wear')
 local Profiles=require('ch_profiles')
 local U=require('ch_utils')
 local S={}
@@ -46,30 +47,28 @@ local function pace(f,l)
   end
   f.recent=sec
 end
-local function tyreLimit(o)
-  local l,v=o.laps,o.vehicle
-  local left,fresh,corner
-  if l.pace then
-    for i=1,4 do
-      local w,rate=v.wheels[i],l.pace[i] and l.pace[i].rate
-      if w.wear and rate and rate>.0001 and not w.blown then
-        -- Budget to a preventive wear threshold, never promise grip to 100%.
-        local budget=max(0,.75-w.wear)/rate
-        if not left or budget<left then left=budget;corner=i end
-        fresh=min(fresh or math.huge,.75/rate)
-      end
-    end
-  end
-  if l.tyreLife and l.tyreBasis=='curve' then
-    local w=v.wheels[l.limiting];local q=l.pace and l.pace[l.limiting+4]
-    if w and q and q.rate and q.rate>0 and w.limitKM then fresh=w.limitKM/q.rate end
-    return l.tyreLife,fresh,l.limiting
-  end
-  return left or l.tyreLife,fresh,corner or l.limiting
+-- In a timed practice the start load is an upper bound. Work out how
+-- far the driver can still go including the lap in progress at expiry.
+local function practiceLimit(o,f,s,start,rate,reach)
+  if not start.duration then return end
+  local l=o.laps
+  local load=o.startLoad
+  local data=o.settings.history and o.book and o.book.data
+  local pool=data and data.startFuel
+  local pace=load and load.pace or pool and pool.fastest or o.lapEstimate
+  if f.pace then pace=pace and min(pace,f.pace*1000) or f.pace*1000 end
+  local left=s.sessionTimeLeft
+  if left and left<=0 then return 0 end
+  if not pace or not U.num(left,1,start.duration) then return end
+  local rem=Race.timedLaps(s,start.duration,pace,l.p)
+  if not rem then return end
+  local after=max(0,rem-reach)
+  local reserve=Race.reserve(o.settings,after,load and load.n or pool and pool.n,
+    load and load.spread or pool and pool.spread)
+  f.practiceTarget=min(start.litres,math.ceil((after+reserve)*rate-.00001))
+  return rem
 end
--- Practice refills to this session's starting load. AC takes added litres,
--- not a final tank value. The plan is for the next reachable pit entry.
-local function practice(o,f)
+local function practice(o,f,s)
   local v,l=o.vehicle,o.laps
   local wasDue=f.practiceDue
   f.practiceDue=false;f.practiceRange=nil;f.arrival=nil;f.boxCost=nil
@@ -81,6 +80,10 @@ local function practice(o,f)
   -- Before the first exit prefer the measured full load over a stale preset.
   if not start.checked and (v.driver or o.started) then
     start.checked=true
+    local session=ac.getSession and ac.getSession(s.currentSessionIndex)
+    if session and U.num(session.durationMinutes,.1,1440) then
+      start.duration=session.durationMinutes*60000
+    end
     if ac.getSetupSpinners then
       local ok,list=pcall(ac.getSetupSpinners)
       if ok and type(list)=='table' then
@@ -113,13 +116,17 @@ local function practice(o,f)
   if not inPit then f.enteredWith=nil end
   f.inLane=inPit
   f.practiceTarget=start.litres
+  f.practiceRemaining=nil
+  if not f.practiceRate and o.startBurn then f.practiceRate=o.startBurn end
   local meter=l.pace and l.pace[0]
   local running=v.fuel>max(.05,(f.practiceRate or 0)*.62)
   if not inPit and l.rate and l.rate>0 and running and
      (not f.practiceRate or not meter or meter.n>=8) then
     local rate=l.rate
     if meter and meter.n>=8 and meter.sum then
-      rate=.35*rate+.65*meter.sum*20/min(meter.n,20)
+      if start.duration and f.practiceRate and meter.n<20 then rate=f.practiceRate
+      elseif start.duration and meter.n>=20 then rate=meter.sum
+      else rate=.35*rate+.65*meter.sum*20/min(meter.n,20) end
     end
     if not meter or meter~=f.practiceMeter or f.practiceN~=meter.n then
       f.practiceRate=f.practiceRate and .6*f.practiceRate+.4*rate or rate
@@ -141,11 +148,26 @@ local function practice(o,f)
   f.arrival=max(0,v.fuel-f.boxCost)
   f.visit=p and (l.n or 0)+(p>=entry and 1 or 0) or l.n
   local due=range<=(wasDue and 3.3 or 3)
-  if inPit or not start.litres then return end
+  if not start.litres then return end
+  local rem=practiceLimit(o,f,s,start,rate,reach)
+  f.practiceRemaining=rem
+  if rem then
+    -- No automatic top-up with enough fuel for this session. Count the
+    -- out lap before trusting a transient sample, unless fuel is critical.
+    if rem<=reach+.05 or range>=rem or range>1.35 and (rem-range<.10 or meter and meter.n<20) then
+      f.practiceTarget=min(f.practiceTarget,f.arrival)
+      start.shortSince=nil
+      return
+    end
+    start.shortSince=start.shortSince or f.split
+    if range>1.35 and f.split and f.split-start.shortSince<.2 then due=false end
+  end
+  if inPit then start.shortSince=nil;return end
+  if start.duration and not rem and range>1.35 and meter and meter.n<20 then return end
   -- A very short starting load should not summon the driver on pit exit.
   local spent=start.litres-v.fuel
   if spent<min(.5,start.litres*.1) and range>1.15 then return end
-  f.practiceDue=due and start.litres-f.arrival>=.5
+  f.practiceDue=due and f.practiceTarget-f.arrival>=.5
 end
 function S.update(o,s)
   local l,v=o.laps,o.vehicle
@@ -176,11 +198,11 @@ function S.update(o,s)
   f.rate=not f.noFuel and l.rate or nil
   f.reach=not f.noFuel and l.range or nil
   f.samples=l.pace and l.pace[0] and l.pace[0].n or 0
-  if o.profile.type==1 then practice(o,f)
+  if o.profile.type==1 then practice(o,f,s)
   elseif o.profile.type==3 then Race.project(o,f) end
   f.prior=not f.noFuel and g and g.burnN and g.burnN>=2 and g.burn or nil
   f.transit=o.book and o.book.data and o.book.data.pitLoss
-  f.tyres,f.fresh,f.corner=tyreLimit(o)
+  Wear.update(o,f,s,g)
   f.windowStart=nil;f.windowEnd=nil;f.windowMiss=nil
   if f.pace and f.split and s.time and l.pitWindow and l.pitWindow~='CLOSED' then
     f.windowStart=ceil(f.split+max(0,s.pitWindowStartTime-s.time)/1000/f.pace)
@@ -308,10 +330,12 @@ function S.fuel(o,p)
     return min(need,free),false,false,free
   end
   if not rem or rem<=0 or not l.rate or l.rate<=0 or not v.fuel or not v.tank or not l.lap then return end
-  local reserve=(o.settings.reserve or 0)+(p.mode==3 and .5 or 0)
+  local reserve=Race.reserve(o.settings,rem,l.burnN,l.spread)
+  if p.mode==3 then reserve=max(reserve,o.settings.adaptiveFuel and .5 or 0)+.5 end
   local reach=max(0,(p.lap or l.lap)-l.n-l.p)
   local arrival=v.fuel-l.rate*reach
   local free=max(0,floor(v.tank-max(0,arrival)+.00001))
+  if p.mode~=3 and l.rate*rem<=v.fuel+.00001 then return 0,arrival<0,false,free end
   local deficit=l.rate*(rem+reserve)-v.fuel
   local need=deficit>.00001 and Race.amount(o,p,ceil(deficit-.00001)) or 0
   return min(need,free),arrival<0,need>free,free
@@ -327,8 +351,9 @@ function S.window(o,a,mode)
   local dist=l.n+l.p
   local first,last=l.lap,total-1
   if last<first then return nil end
-  if l.range then last=min(last,floor(dist+l.range-(o.settings.reserve or 0))) end
-  local life=f and f.tyres or l.tyreLife
+  local reserve=Race.reserve(o.settings,total-dist,l.burnN,l.spread)
+  if l.range then last=min(last,floor(dist+l.range-reserve)) end
+  local life=f and f.tyres
   if life then last=min(last,floor(dist+life-.25)) end
   if l.plan and l.plan>=first then last=min(last,l.plan) end
   if a.urgent then return first end
@@ -339,7 +364,7 @@ function S.window(o,a,mode)
   last=max(first,last-(mode==3 and 1 or 0))
   if not f or not a.reason then return last end
   if f.remaining and f.remaining<=0 then return nil end
-  local span=(f.rate and v.tank) and (v.tank/f.rate-(o.settings.reserve or 0)) or math.huge
+  local span=(f.rate and v.tank) and (v.tank/f.rate-reserve) or math.huge
   span=min(max(.01,span),f.fresh or math.huge)
   local best,score
   local trend=f.laps>=3 and (f.trendN or 0)>=2 and f.trend and U.clamp(f.trend,0,1.5) or 0
@@ -388,7 +413,7 @@ function S.review(o,a)
   -- Do not ask to remove an approved reserve while still running close
   -- to empty, or while the new lap estimate is incomplete.
   if meter and not short and delta<0 and add==0 and (not meter.established or not f.surplus
-      or f.surplus<max(.3,o.settings.reserve or 0)*f.rate) then a.drift=nil;return end
+      or f.surplus<Race.releaseMargin(o)*f.rate) then a.drift=nil;return end
   -- Even a one-litre fuel-only visit costs an entire pit lane transit.
   local cancel=meter and add==0 and (p.fuel or 0)>0 and p.tyre==0 and p.body==1 and not p.susp and not p.engine
   local change=short and 'earlier' or delta>=up and 'more' or (cancel or delta<=-down) and not p.manualFuel and 'less'

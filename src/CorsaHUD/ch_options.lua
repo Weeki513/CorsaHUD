@@ -73,7 +73,6 @@ local function device(o)
     local look,changed=ui.slider('Обзор вперёд',cfg.mapRange*100/42,67,214,'%.0f%%')
     if changed then cfg.mapRange=U.clamp(U.round(look*.42),28,90);cfg.dirty=true end
   end
-  scale(cfg,'reserve','Резерв, круги',0,3,'%.1f')
   scale(cfg,'range','Появление радара, м',10,32,'%.0f')
   ui.textWrapped('Белая стрелка — ты. Жёлтая — ближайший соперник, синие — остальные. Число показывает зазор между контурами. От 1 м оно белое, от 30 до 99 см жёлтое, при меньшем зазоре видно красное «<30 см». Красная дуга — контакт с машиной. Кольца через 5 м.')
   local l=o.laps
@@ -302,18 +301,24 @@ local function trainerOptions(o)
 end
 local function engineer(o)
   local cfg=o.settings
-  toggle(cfg,'engineer','Инженер в Practice и Race')
+  toggle(cfg,'engineer','Инженер и подготовка к заезду')
   trainerOptions(o)
   if not cfg.engineer then E.reset(o);Order.cancel(o,'Выключен');o.coach=nil;o.stint=nil;return end
   toggle(cfg,'pitKeys','R3 → пит-меню AC · офлайн Practice / Race')
   toggle(cfg,'history','Личная история настроек')
+  ui.separator()
+  ui.text('Топливо и старт')
+  toggle(cfg,'adaptiveFuel','Резерв по личному расходу')
+  if cfg.adaptiveFuel then
+    ui.textWrapped('Учитываю разброс расхода на сопоставимых кругах. При нехватке данных добавляю страховочный запас.')
+  else scale(cfg,'reserve','Резерв, круги',0,3,'%.1f') end
   toggle(cfg,'autoSetup','Предложить настройки перед стартом · R3')
   if cfg.autoSetup then
     ui.textWrapped('Короткое R3 применяет показанные значения. После рестарта подтверди их заново. «Старт» без R3 оставляет текущие настройки.')
     toggle(cfg,'startFuel','Рассчитать топливо на гонку')
-    if cfg.startFuel then
-      ui.textWrapped('На всю дистанцию с резервом. Если бак меньше, понадобится дозаправка. В практике сохраняется выбранный запас.')
-    end
+    toggle(cfg,'practiceFuel','Практика · топливо по времени')
+    toggle(cfg,'qualifyingFuel','Квалификация · топливо по времени')
+    ui.textWrapped('Учитываю последний круг до финиша. В практике отключи расчёт для тренировки с выбранным весом. В квалификации заказов на пит нет.')
     if cfg.history then
       toggle(cfg,'tryCompound','Подбирать сухой состав в гонке и практике')
       toggle(cfg,'setupTrials','В практике сравнивать развал, схождение и стабилизаторы')
@@ -331,7 +336,7 @@ local function engineer(o)
   ui.textWrapped('На трассе R3 открывает свёрнутый план. Если план открыт, нажатие короче 1 с принимает его, удержание 2,5 с даёт альтернативу. Между ними — отмена нажатия.')
   ui.textWrapped('Правый стик ↑ ↓ выбирает строку, ← → меняет значение. Через 20 с без действий план сворачивается.')
   ui.textWrapped('Принимай на трассе с закрытым меню. Ручной ввод останавливает передачу. После обслуживания инженер снимает свой заказ в AC.')
-  ui.textWrapped('Практика · При запасе в три круга инженер предложит долив до стартового уровня. На остановке учтёт устойчивую ошибку давления.')
+  ui.textWrapped('Практика · За три круга до пустого бака предложу долив, если до конца сессии топлива не хватает. Учитываю стартовый запас и оставшееся время.')
   toggle(cfg,'invertStick','Инвертировать вертикаль правого стика')
   if not E.available(o) or o.vehicle.pitBox or o.failed.strategy then return end
   local a=o.engineer

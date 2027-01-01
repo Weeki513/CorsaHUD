@@ -1,6 +1,7 @@
 -- Plans are previews. All writes, including compound changes, go through
 -- the checked garage transaction only after a visible, accepted offer.
 local U=require('ch_utils')
+local Race=require('ch_race_fuel')
 local Pressure=require('ch_pressure')
 local Profile=require('ch_profiles')
 local Tyres=require('ch_tyres')
@@ -131,18 +132,36 @@ local function psi(o,g,t,list,i,idx,ref)
 end
 -- Fuel is a new decision for the upcoming distance, never the litres
 -- stored with a fast lap. Loss of this estimate must not block other edits.
+local function lapTime(o,c,pool,g)
+  local best=pool and U.num(pool.fastest,10000,3600000)
+    or o.settings.history and g and g.fast and U.num(g.fast.ms,10000,3600000)
+    or U.num(c.bestLapTimeMs,10000,3600000)
+  if best then return best end
+  if o.lapEstimate==nil then
+    o.lapEstimate=false
+    if ac.evaluateLapTime then
+      local ok,r=pcall(ac.evaluateLapTime)
+      if ok and type(r)=='table' then o.lapEstimate=U.num(r.lapTimeMs,10000,3600000) or false end
+    end
+    if not o.lapEstimate then
+      local ok,estimated=pcall(require('ch_lap_estimate').estimate,o.track,o.profile)
+      o.lapEstimate=ok and estimated or false
+    end
+  end
+  return o.lapEstimate or nil
+end
 local function fill(o,s,c,list,g,manual)
-  local w=list.FUEL
-  if not w or s.raceSessionType~=3 or not manual and o.settings.startFuel==false
+  local w,kind=list.FUEL,s.raceSessionType
+  if not w or not (manual and kind==3 or Race.enabled(o.settings,kind))
       or not U.num(s.fuelConsumptionRate,.0001) or not ac.getSession then return end
   local session=ac.getSession(s.currentSessionIndex)
   if not session or not writable(w,w.value) then return end
   local pool=o.settings.history and o.book and o.book.data and o.book.data.startFuel
-  local rate,source,n
+  local rate,source,n,spread
   if o.settings.history and g and (g.burnN or 0)>=2 and U.num(g.burn,.01) then
-    rate,source,n=g.burn,'tyre',g.burnN
+    rate,source,n,spread=g.burn,'tyre',g.burnN,g.spread
   elseif pool and (pool.n or 0)>=2 and U.num(pool.rate,.01) then
-    rate,source,n=pool.rate,'track',pool.n
+    rate,source,n,spread=pool.rate,'track',pool.n,pool.spread
   elseif U.num(c.fuelPerLap,.01) then
     rate,source=c.fuelPerLap,'AC'
   elseif o.track and U.num(o.track.length,100,2000000) then
@@ -153,15 +172,22 @@ local function fill(o,s,c,list,g,manual)
   end
   local cap=math.min(w.max,U.num(c.maxFuel,1) or w.max)
   if not U.num(rate,.001,cap) then return end
-  local timed=s.isTimedRace or session.isTimedRace
+  local timed=kind~=3 or s.isTimedRace or session.isTimedRace
   local laps=U.num(session.laps,1,9999)
+  local pace,ms
   if timed then
-    local best=pool and U.num(pool.fastest,10000,3600000)
-    if not best or not U.num(session.durationMinutes,.1,14400) then return end
-    laps=math.floor(session.durationMinutes*60000/best)+1+(session.hasAdditionalLap and 1 or 0)
+    if not U.num(session.durationMinutes,.1,1440) then return end
+    ms=session.durationMinutes*60000
+    pace=lapTime(o,c,pool,g)
+    if not pace then return end
+    if kind==3 then
+      laps=math.floor(ms/pace)+1+(session.hasAdditionalLap and 1 or 0)
+    else
+      laps=Race.timedLaps(s,ms,pace)
+    end
   end
   if not laps then return end
-  local reserve=U.num(o.settings.reserve,0,3) or .5
+  local reserve,fraction=Race.reserve(o.settings,laps,n,spread)
   local need=math.ceil((laps+reserve)*rate-.00001)
   local want,high
   if w.itemValues and #w.itemValues>0 then
@@ -177,10 +203,11 @@ local function fill(o,s,c,list,g,manual)
   end
   want=want or high
   if not want or not writable(w,want) or want<=0 or w.value>cap then return end
-  -- A first AC approximation can add fuel, never cut an existing margin.
-  if source=='AC' or source=='model' then want=math.max(w.value,want) end
+  -- Respect the legacy manual race load when no personal data exists.
+  if kind==3 and not o.settings.adaptiveFuel and not n then want=math.max(w.value,want) end
   return {want=want,was=w.value,need=need,rate=rate,laps=laps,timed=timed,source=source,n=n,
-    reserve=reserve,short=want<need}
+    reserve=reserve,fraction=fraction,spread=spread,pace=pace,duration=ms,
+    estimatedPace=pace and pace==o.lapEstimate,short=want<need}
 end
 M.fill=fill
 local function edits(list,v)
@@ -266,7 +293,8 @@ local function trial(a,list,ref,axis,direction)
   v[k]=n
   if j then v[j]=n end
   local nPrior=history and history.pairs or 0
-  local test={title=axis[1]..'   '..click(w,old)..' → '..click(w,n),
+  if a.fuel then v.FUEL=a.fuel.want end
+  local test={fuel=a.fuel,title=axis[1]..'   '..click(w,old)..' → '..click(w,n),
     note=(j and 'На обоих колёсах' or 'Один шаг')..'   ·   '..nPrior..'/3 пар   ·   база '..U.time(ref.ms),
     edits=edits(list,v),code=a.code,psi=a.psi,idx=a.idx,trial=true,
     detail=(direction>0 and 'Шаг +1' or 'Шаг −1')..'   ·   остальное как в серии',sign=direction}
@@ -366,6 +394,8 @@ function M.build(o,s,c,list,manual)
     end
   end
   a.tyreName=tyreLabel(idx,label)
+  a.tcMax=U.num(c.tractionControlModes,1,256) or list.TRACTION_CONTROL and U.num(list.TRACTION_CONTROL.max,1,256)
+  a.absMax=U.num(c.absModes,1,256) or list.ABS and U.num(list.ABS.max,1,256)
   a.tc=v.TRACTION_CONTROL or list.TRACTION_CONTROL and list.TRACTION_CONTROL.value
   a.abs=v.ABS or list.ABS and list.ABS.value
   if idx~=current then
@@ -376,15 +406,16 @@ function M.build(o,s,c,list,manual)
     and (s.rainWater or 0)<.025 then addTests(a,list,ref) end
   if fuel then
     if fuel.short then
-      a.title='Потребуется дозаправка'
+      a.title=s.raceSessionType==2 and 'Бака на всю сессию не хватит' or 'Потребуется дозаправка'
     elseif #changes>0 and not compatible then
       a.title=a.tyreName..'  ·  топливо до финиша'
     end
     if not g or not g.preset then
-      if fuel.source=='model' or fuel.source=='AC' then a.note='Первая оценка  ·  уточню по твоему темпу'
+      if fuel.estimatedPace then a.note='Оценка темпа по трассе и машине'
+      elseif fuel.source=='model' or fuel.source=='AC' then a.note='Первая оценка  ·  уточню по твоему темпу'
       elseif fuel.source=='track' then a.note='Расход на этой трассе по доступным составам' end
     end
-  elseif s.raceSessionType==3 and o.settings.startFuel~=false and s.fuelConsumptionRate~=0
+  elseif Race.enabled(o.settings,s.raceSessionType) and s.fuelConsumptionRate~=0
       and list.FUEL and not list.FUEL.readOnly and not held.FUEL then
     a.fuelUnknown=true
   end

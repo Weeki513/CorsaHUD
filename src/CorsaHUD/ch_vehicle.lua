@@ -181,7 +181,8 @@ function V.update(v,c,s,profile,t,slow)
   local limit=has.ers and num(c.kersMaxKJ,0.01)
   v.used=kj and limit and kj<=limit*1.01 and unit(kj/limit) or nil
   v.kj=kj or nil;v.budget=limit or nil
-  v.ersMode=has.ers and c.hasCockpitERSDelivery and num(c.mgukDeliveryCount,1) and num(c.mgukDelivery,0,c.mgukDeliveryCount-1) or nil
+  v.ersMax=has.ers and c.hasCockpitERSDelivery and num(c.mgukDeliveryCount,1,256) or nil
+  v.ersMode=v.ersMax and num(c.mgukDelivery,0,v.ersMax-1) or nil
   if v.ersMode~=v.lastMode then
     if v.ersMode then
       local ok,name=pcall(ac.getMGUKDeliveryName,0)
@@ -189,9 +190,10 @@ function V.update(v,c,s,profile,t,slow)
     else v.ersName=nil end
     v.lastMode=v.ersMode
   end
-  has.tc=num(c.tractionControlModes,1,256)~=nil
-  has.tc2=num(c.tractionControl2Modes,1,256)~=nil
-  has.abs=num(c.absModes,1,256)~=nil
+  v.tcMax=num(c.tractionControlModes,1,256)
+  v.tc2Max=num(c.tractionControl2Modes,1,256)
+  v.absMax=num(c.absModes,1,256)
+  has.tc=v.tcMax~=nil;has.tc2=v.tc2Max~=nil;has.abs=v.absMax~=nil
   v.tc=has.tc and num(c.tractionControlMode,0,c.tractionControlModes) or nil
   v.tc2=has.tc2 and num(c.tractionControl2,0,c.tractionControl2Modes) or nil
   v.abs=has.abs and num(c.absMode,0,c.absModes) or nil

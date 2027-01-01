@@ -11,9 +11,12 @@ function M.advice(id,title,body,where,priority,time,args)
   if id=='coldAxle' and args then
     short=args.both and 'Не прогрелись обе оси' or args.rear and 'Задние ещё холодные' or 'Передние ещё холодные'
   end
+  if id=='wear' and args then
+    short=string.format('%s  ·  %s %d%%',args.wheel,args.fast and 'быстрый износ' or 'износ',args.percent)
+  end
   if id=='save' and args then short=string.format('Цель %.2f л/круг',args.target) end
   return {id=id,title=title,body=body,where=where,priority=priority or 1,at=time,args=args,
-    short=short,topic=id=='coldAxle' and 'Шины' or (id=='ABS' or id=='TC') and id or id=='save' and 'Топливо' or id=='rpm' and 'Обороты' or id=='ers' and 'ERS'}
+    short=short,topic=id=='wear' and 'Тренер' or id=='coldAxle' and 'Шины' or (id=='ABS' or id=='TC') and id or id=='save' and 'Топливо' or id=='rpm' and 'Обороты' or id=='ers' and 'ERS'}
 end
 function M.stop(a)
   local p=a.plan

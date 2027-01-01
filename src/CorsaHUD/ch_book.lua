@@ -35,6 +35,7 @@ function B.read(o,s,c,force)
   config.path=o.rec.dir;config.skip=o.rec.key
   config.startSetup=o.settings.autoSetup and not o.setupDone and s.isInMainMenu and not s.fixedSetup or false
   config.race=s.raceSessionType==3
+  config.timedRun=s.raceSessionType==1 or s.raceSessionType==2
   config.tyre=tyre;config.code=code;config.temp=s.roadTemperature;config.air=s.ambientTemperature;config.wet=s.rainWetness
   config.fuel=c.fuel;config.tank=c.maxFuel;config.grip=s.roadGrip;config.wearRate=s.tyreConsumptionRate
   config.ballast=c.ballast;config.restrictor=c.restrictor;config.fuelRate=s.fuelConsumptionRate

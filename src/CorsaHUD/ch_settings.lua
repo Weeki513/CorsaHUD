@@ -6,7 +6,7 @@ local defaults={
   ghostFallback=true, ghostAutoCar=true, trainingStatus=true, cornerReminder=true,
   ghost=false, ghostLimit=5, ghostMode=2, ghostAlpha=14, ghostReset=5, trainerMode=3,
   enabled=true, clean=true, mirror=true, mirrorHz=60, map=3, mapFixed=false, radar=true, graph=true,
-  fuel=true, board=true, raceTiming=true, engineer=true, autoSetup=true, startFuel=true, setupTrials=true, tryCompound=true, history=true, coach=true, pitKeys=true, invertStick=false, health=true, telemetry=true, field=true, debugAI=false,
+  fuel=true, board=true, raceTiming=true, engineer=true, autoSetup=true, startFuel=true, practiceFuel=true, qualifyingFuel=true, adaptiveFuel=true, setupTrials=true, tryCompound=true, history=true, coach=true, pitKeys=true, invertStick=false, health=true, telemetry=true, field=true, debugAI=false,
   size=100, edge=8, typeSize=100, density=100, alpha=60, clock=true, audio=true, tyreSize=100, radarAlpha=85, markerAlpha=100,
   f1RowDrop=130, f1RadarDrop=75, engineerAlpha=70, damageLog=true, soundLevel=90,
   radarOffset=90, otherRadarOffset=0, dialOffset=0, zoneNumbers=false, sevenRows=false, mapRange=42, range=16, reserve=0.5, maxMB=24, showDelta=true, warn=true

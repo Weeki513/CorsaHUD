@@ -13,7 +13,11 @@ local function fuelLine(f,done)
   if f.short then return 'Бак '..f.want..' / нужно '..f.need..' л' end
   return (done and 'В баке  '..f.want or 'Топливо  '..amount)..' л'
 end
-local function card(a,race,now)
+local function level(label,n,limit)
+  if not n then return '' end
+  return label..P.int(n)..(limit and limit>=n and '/'..P.int(limit) or '')
+end
+local function card(a,kind,now)
   local p=a.choice
   local done=a.confirmed or a.returned
   local status=a.failed or a.returned or a.verify or a.waiting or a.opening
@@ -43,7 +47,7 @@ local function card(a,race,now)
   P.rect(x,0,w,h,pane,12)
   P.outline(.7,.7,w-1.4,h-1.4,divider,12,1.3)
   P.rect(18,17,5,15,tone,2)
-  P.text(32,10,375,28,'ИНЖЕНЕР    /    '..(race and 'ГОНКА' or 'ПРАКТИКА')..(a.restart and '    /    РЕСТАРТ' or '')..
+  P.text(32,10,375,28,'ИНЖЕНЕР    /    '..(kind==3 and 'ГОНКА' or kind==2 and 'КВАЛИФИКАЦИЯ' or 'ПРАКТИКА')..(a.restart and '    /    РЕСТАРТ' or '')..
     (p and p.trial and '    /    ПРОБА' or ''),15,tone)
   P.text(18,36,status and 590 or 454,37,title,25,C.white)
   P.text(19,72,status and 590 or 454,25,note,17,C.mid)
@@ -64,12 +68,13 @@ local function card(a,race,now)
   P.line(18,131,w-18,131,divider,1)
   local pressure=p.psi:gsub('^(.- / .-) / ','Перед %1    Зад ')
   local f=p.fuel
-  local assists=(p.tc and 'TC '..p.tc or '')..(p.abs and '    ABS '..p.abs or '')
+  local assists=level('TC ',p.tc,p.tcMax)..level('    ABS ',p.abs,p.absMax)
   local detailFuel=''
   if f then
-    local source=f.source=='model' and 'оценка машины' or f.source=='AC' and 'оценка AC' or f.source=='track' and 'по трассе' or 'по составу'
-    detailFuel=string.format('%s%d кр. + %g   ·   %.2f л/кр.  ·  %s',f.timed and '≈' or '',f.laps,f.reserve,f.rate,source)
-  elseif p.fuelUnknown then detailFuel='Нет оценки расхода на гонку' end
+    local source=f.estimatedPace and 'оценка темпа' or f.source=='model' and 'оценка машины' or f.source=='AC' and 'оценка AC' or f.source=='track' and 'по трассе' or 'по составу'
+    local extra=f.fraction and string.format('%.1f%%',100*f.fraction) or string.format('%g кр.',f.reserve)
+    detailFuel=string.format('%s%d кр. + %s  ·  %.2f л/кр.  ·  %s',f.timed and '≈' or '',f.laps,extra,f.rate,source)
+  elseif p.fuelUnknown then detailFuel='Нет данных для расчёта топлива' end
   P.text(19,138,345,22,(p.tyreName or p.code)..'     '..pressure..'  PSI',17,C.white)
   P.right(372,138,239,22,fuelLine(f,done),18,f and f.short and C.amber or f and tone or C.mid)
   P.text(19,162,210,20,assists,15.5,C.paper)
@@ -90,7 +95,7 @@ function M.draw(o,s,view)
   ui.transparentWindow('##CorsaHUD.Start',origin,z,true,false,function()
     ui.pushDWriteFont(P.font)
     P.use(r)
-    local ok,err=pcall(card,a,s.raceSessionType==3,now)
+    local ok,err=pcall(card,a,s.raceSessionType,now)
     ui.popDWriteFont()
     if not ok then error(err) end
     a.shown=now

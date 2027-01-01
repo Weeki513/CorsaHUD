@@ -32,7 +32,7 @@ local function read(values,c,grid)
 end
 M.read=read
 function M.arm(o,a)
-  o.startCheck={values=a.baseline,code=a.choice.code,changed=#a.verify,burn=a.choice.fuel and a.choice.fuel.rate}
+  o.startCheck={values=a.baseline,code=a.choice.code,changed=#a.verify,load=a.choice.fuel}
   local changes={}
   for _,r in ipairs(a.verify) do changes[#changes+1]=r.k..'='..r.was..'→'..r.want end
   U.report('garage target',#changes>0 and table.concat(changes,' ') or 'already matched')
@@ -50,7 +50,7 @@ function M.grid(o,c)
   local ok=#errors==0 and n>0
   if not ok and t<1.45 then return end
   o.startCheck=nil
-  if ok then o.startBurn=check.burn end
+  if ok and check.load then o.startLoad=check.load;o.startBurn=check.load.rate end
   local msg
   if ok then
     local amount=check.values.FUEL
