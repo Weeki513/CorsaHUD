@@ -34,6 +34,7 @@ function B.read(o,s,c,force)
   if not config then return end
   config.path=o.rec.dir;config.skip=o.rec.key
   config.startSetup=o.settings.autoSetup and not o.setupDone and s.isInMainMenu and not s.fixedSetup or false
+  config.race=s.raceSessionType==3
   config.tyre=tyre;config.code=code;config.temp=s.roadTemperature;config.air=s.ambientTemperature;config.wet=s.rainWetness
   config.fuel=c.fuel;config.tank=c.maxFuel;config.grip=s.roadGrip;config.wearRate=s.tyreConsumptionRate
   config.ballast=c.ballast;config.restrictor=c.restrictor;config.fuelRate=s.fuelConsumptionRate
@@ -57,17 +58,22 @@ function B.read(o,s,c,force)
     if not err and type(raw)=='string' and #raw<524288 then
       local ok,data=pcall(JSON.parse,raw)
       if ok and type(data)=='table' and type(data.tyres)=='table' then
-        local groups={}
-        for k,g in pairs(data.tyres) do
-          if type(g)=='table' and (g.fast or g.index) then
-            g.gain=array(g.gain);g.slope=array(g.slope);g.gainN=array(g.gainN)
-            g.offset=array(g.offset);g.scatter=array(g.scatter)
-            if g.fast then g.fast.psi=array(g.fast.psi);g.fast.hot=array(g.fast.hot) end
-            if g.stable then g.stable.psi=array(g.stable.psi);g.stable.hot=array(g.stable.hot) end
-            groups[tostring(g.index or g.fast.tyre)]=g
+        local function normalize(tyres)
+          local groups={}
+          for k,g in pairs(tyres) do
+            if type(g)=='table' and (g.fast or g.index) then
+              g.gain=array(g.gain);g.slope=array(g.slope);g.gainN=array(g.gainN)
+              g.offset=array(g.offset);g.scatter=array(g.scatter)
+              if g.fast then g.fast.psi=array(g.fast.psi);g.fast.hot=array(g.fast.hot) end
+              if g.stable then g.stable.psi=array(g.stable.psi);g.stable.hot=array(g.stable.hot) end
+              groups[tostring(g.index or g.fast.tyre)]=g
+            end
           end
+          return groups
         end
-        data.tyres=groups;book.data=data
+        data.tyres=normalize(data.tyres)
+        if data.grid then data.grid=normalize(data.grid) end
+        book.data=data
         U.report('history',string.format('%d matched / %d clean, %d sessions, %d damaged chunks, %d cached',data.n,data.total,data.runs,data.bad,data.cached or 0))
         return
       end

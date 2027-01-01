@@ -309,9 +309,13 @@ local function engineer(o)
   toggle(cfg,'history','Личная история настроек')
   toggle(cfg,'autoSetup','Предложить настройки перед стартом · R3')
   if cfg.autoSetup then
-    ui.textWrapped('В гараже офлайн коротко нажми R3 для применения. Можно сразу выехать без изменений. Запас топлива сохраняется.')
+    ui.textWrapped('Короткое R3 применяет показанные значения. После рестарта подтверди их заново. «Старт» без R3 оставляет текущие настройки.')
+    toggle(cfg,'startFuel','Рассчитать топливо на гонку')
+    if cfg.startFuel then
+      ui.textWrapped('На всю дистанцию с резервом. Если бак меньше, понадобится дозаправка. В практике сохраняется выбранный запас.')
+    end
     if cfg.history then
-      toggle(cfg,'tryCompound','В практике предлагать другой сухой состав')
+      toggle(cfg,'tryCompound','Подбирать сухой состав в гонке и практике')
       toggle(cfg,'setupTrials','В практике сравнивать развал, схождение и стабилизаторы')
       if cfg.setupTrials then
         if cfg.telemetry then

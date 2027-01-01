@@ -247,7 +247,7 @@ function N.draw(o)
   local pin=o.service
   local capacity=layout.capacity
   if capacity<1 then return end
-  if not pin and not o.power and not o.susp and not o.bodyAlert then
+  if not pin and not o.power and not o.susp and not o.bodyAlert and not o.setupNotice then
     if not list then return end
     local work=false
     for k=1,#kinds do if list[k].pending or list[k].start then work=true;break end end
@@ -286,6 +286,12 @@ function N.draw(o)
     else repair=(o.damage and o.damage.pullLow and not compact and 'ХУЖЕ РАЗГОН  ·  ' or 'КУЗОВ  ·  ')..o.bodyAlert end
     persistent(repair,nil,C.amber,compact)
     if compact then reserved=reserved-1 end
+  end
+  local setup=o.setupNotice
+  if setup and reserved==0 and t<setup.expires then
+    local ink=setup.ok and C.lapBest or C.amber
+    persistent(setup.msg,nil,ink)
+    P.countdown(0,6+h,438,8,t,setup.expires,setup.life,ink)
   end
   if not list then return end
   capacity=capacity-reserved

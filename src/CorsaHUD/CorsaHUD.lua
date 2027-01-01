@@ -1,4 +1,4 @@
--- CorsaHUD 3.3.0 for AC / CSP 0.2.5. Garage changes and offline pit orders require explicit confirmation.
+-- CorsaHUD 3.3.1 for AC / CSP 0.2.5. Garage changes and offline pit orders require explicit confirmation.
 local U=require('ch_utils')
 local H=require('ch_state')
 local N=require('ch_native')
@@ -59,7 +59,7 @@ local function panels()
   if cfg.health then
     renderArea('health',l.health,Health.draw)
     if v.hitIndex>0 then renderArea('contacts',l.health,Health.events) end
-    if cfg.warn and (ctx.notices or ctx.service or ctx.power or ctx.susp or ctx.bodyAlert) then renderArea('notices',l.notices,Notices.draw) end
+    if cfg.warn and (ctx.notices or ctx.service or ctx.power or ctx.susp or ctx.bodyAlert or ctx.setupNotice) then renderArea('notices',l.notices,Notices.draw) end
   end
   local j=ctx.order
   local status=ctx.settings.engineer and EngineerView.hasStatus(ctx,j)
@@ -144,7 +144,7 @@ function script.windowMain(dt)
   end
   Options.draw(ctx,native,meters)
 end
-ac.onSessionStart(function() ctx.dirty=true;meters=Cost.new();hide() end)
+ac.onSessionStart(function(_,restarted) ctx.restarting=restarted==true;ctx.dirty=true;meters=Cost.new();hide() end)
 ac.onCarJumped(-1,function(i) H.jump(ctx,i) end)
 ac.onTyresSetChange(-1,function(i) H.tyres(ctx,i) end)
 ac.onResolutionChange(function() ctx.layout=nil end)
@@ -152,4 +152,4 @@ ac.onRelease(function()
   hide()
   H.finish(ctx)
 end)
-U.report('loaded','3.3.0 CSP '..tostring(ac.getPatchVersion())..' / '..tostring(ac.getPatchVersionCode()))
+U.report('loaded','3.3.1 CSP '..tostring(ac.getPatchVersion())..' / '..tostring(ac.getPatchVersionCode()))

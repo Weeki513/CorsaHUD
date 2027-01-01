@@ -2,6 +2,7 @@
 -- current run dominate. A lack of observations must not create a gain in seconds.
 local B=require('ch_book')
 local Pressure=require('ch_pressure')
+local Race=require('ch_race_fuel')
 local Profiles=require('ch_profiles')
 local U=require('ch_utils')
 local S={}
@@ -175,7 +176,8 @@ function S.update(o,s)
   f.rate=not f.noFuel and l.rate or nil
   f.reach=not f.noFuel and l.range or nil
   f.samples=l.pace and l.pace[0] and l.pace[0].n or 0
-  if o.profile.type==1 then practice(o,f) end
+  if o.profile.type==1 then practice(o,f)
+  elseif o.profile.type==3 then Race.project(o,f) end
   f.prior=not f.noFuel and g and g.burnN and g.burnN>=2 and g.burn or nil
   f.transit=o.book and o.book.data and o.book.data.pitLoss
   f.tyres,f.fresh,f.corner=tyreLimit(o)
@@ -270,7 +272,13 @@ function S.pressure(o,a)
       -- already covered by the submitted order.
       local saved=a.saved
       if saved and (saved.tyre~=a.current or saved.psi[i]~=q.delta) then
-        changes=changes+2^(i-1+(q.delta<0 and 4 or 0))
+        -- Do not reprompt for a one-click oscillation within the same
+        -- direction. A new wheel or reversal is a different correction.
+        local old=saved.psi[i] or 0
+        if o.profile.type~=3 or saved.tyre~=a.current or old*q.delta<=0
+            or abs(q.delta-old)>(grids[i].step or 1) then
+          changes=changes+2^(i-1+(q.delta<0 and 4 or 0))
+        end
       end
     end
   end
@@ -304,7 +312,8 @@ function S.fuel(o,p)
   local reach=max(0,(p.lap or l.lap)-l.n-l.p)
   local arrival=v.fuel-l.rate*reach
   local free=max(0,floor(v.tank-max(0,arrival)+.00001))
-  local need=max(0,ceil(l.rate*(rem+reserve)-v.fuel-.00001))
+  local deficit=l.rate*(rem+reserve)-v.fuel
+  local need=deficit>.00001 and Race.amount(o,p,ceil(deficit-.00001)) or 0
   return min(need,free),arrival<0,need>free,free
 end
 -- Search over integer pit laps, including the number of additional stints.
@@ -373,9 +382,19 @@ function S.review(o,a)
   local add,short=S.fuel(o,p)
   if not add then a.drift=nil;return end
   local delta=add-(p.fuel or 0)
-  local change=short and 'earlier' or delta>=2 and 'more' or delta<=-3 and 'less'
+  local meter=o.laps.raceFuel
+  local up=meter and max(2,ceil(.6*f.rate)) or 2
+  local down=meter and max(3,ceil(1.15*f.rate)) or 3
+  -- Do not ask to remove an approved reserve while still running close
+  -- to empty, or while the new lap estimate is incomplete.
+  if meter and not short and delta<0 and add==0 and (not meter.established or not f.surplus
+      or f.surplus<max(.3,o.settings.reserve or 0)*f.rate) then a.drift=nil;return end
+  -- Even a one-litre fuel-only visit costs an entire pit lane transit.
+  local cancel=meter and add==0 and (p.fuel or 0)>0 and p.tyre==0 and p.body==1 and not p.susp and not p.engine
+  local change=short and 'earlier' or delta>=up and 'more' or (cancel or delta<=-down) and not p.manualFuel and 'less'
   if not change then a.drift=nil;return end
-  if a.drift~=change then a.drift=change;a.driftAt=o.t;return end
+  if a.drift~=change then a.drift=change;a.driftAt=o.t;a.driftFrom=f.split;return end
+  if meter and not short and not f.urgentFuel and f.split and a.driftFrom and f.split-a.driftFrom<.35 then return end
   if o.t-a.driftAt<(short and 2 or 12) or a.driftShown==change then return end
   if a.screen or a.pressed or o.order and o.order.active then return end
   a.driftShown=change
@@ -387,7 +406,11 @@ function S.review(o,a)
     if not latest or latest>=p.lap then latest=o.laps.lap end
     edited.lap=latest
   end
-  edited.fuelEdit=nil
+  edited.fuelEdit=nil;edited.fuelFloor=nil
+  if not short and cancel then
+    edited.retract=true;edited.lap=nil
+    return edited,'Хватает до финиша'
+  end
   return edited,short and 'Раньше в боксы' or delta>0 and 'Расход вырос' or 'Расход снизился'
 end
 return S

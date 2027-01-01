@@ -174,4 +174,30 @@ for _,step in ipairs({1,2}) do
   if step==1 then assert(P.next(target,snapshot(19),state)=='L') end
   assert(P.next(target,snapshot(18),state)=='')
 end
+-- The driver's R3 is necessary to withdraw a now redundant fuel-only stop.
+-- A later manual edit supersedes our receipt, even after that R3.
+for _,manual in ipairs({false,'fuel','pressure'}) do
+  s.raceSessionType=3
+  local v={driver=true,speed=100,fuel=35,tank=65,compoundIndex=1,compound='M',
+    wheels={{static=18},{static=18},{static=18},{static=18}},damage={0,0,0,0}}
+  local a={tyres={{id=1,code='M'}},screen='offer',mode=1}
+  local saved={mode=1,lap=5,fuel=manual and 9 or 1,tyre=0,psi={0,0,0,0},body=1}
+  o={t=40,profile={type=3},vehicle=v,settings={engineer=true,enabled=true,warn=false,pitKeys=true,reserve=.5},
+    engineer=a,started=true,laps={total=12,lap=3,n=2,p=.5,rate=3,range=35/3,plan=5,raceFuel={established=true}},
+    forecast={rate=3,endLap=12,split=2.5,remaining=9.5,samples=24,raceDue=false,surplus=6.5},tyreSet=1}
+  raw={0,'NONE',18,18,18,18,'NO','NO','NO',cursor=0,preset=1,x=1,y=1}
+  shots,keys,drift,wrong=0,0,false,false
+  O.submit(o,a,saved);drain('matched');a.saved=saved;assert(O.canRecall(o,saved))
+  local before=keys;a.screen=nil
+  local S=require('ch_strategy')
+  assert(not S.review(o,a));o.t=o.t+14;o.forecast.split=3;o.forecast.remaining=9
+  o.laps.p=0;o.laps.n=3;o.laps.lap=4
+  local revised=S.review(o,a);assert(revised and revised.retract and keys==before)
+  a.screen='offer';a.plan=revised;raw.cursor=0
+  if manual=='fuel' then raw[1]=6 elseif manual=='pressure' then raw[5]=19 end
+  require('ch_engineer').confirm(o);drain(manual and 'kept' or 'cleared')
+  assert(raw[1]==(manual=='pressure' and 9 or manual and 6 or 0))
+  if manual then assert(keys==before+1) end
+  assert(not a.saved and not o.laps.plan and not o.owner and not o.inMenu)
+end
 return 'OK +9 to +17 with cursor shift, resume +22 M 19/20/18/19, 81s box, neutral, manual preserved, foreign row stopped'

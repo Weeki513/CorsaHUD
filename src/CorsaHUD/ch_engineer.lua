@@ -1,5 +1,6 @@
 -- A proposal, its explicit approval and the real service are separate events.
 local Strategy=require('ch_strategy')
+local Race=require('ch_race_fuel')
 local U=require('ch_utils')
 local Notices=require('ch_notices')
 local Order=require('ch_order')
@@ -68,6 +69,10 @@ local function status(o,a)
   local f=o.forecast
   local practice=o.profile.type==1
   local low=l.low
+  if o.profile.type==3 and Race.current(o) then
+    fuel=f.raceDue
+    low=f.urgentFuel
+  end
   if practice and f then
     -- A short practice run can start with the stock fuel light already on.
     -- Keep the light and the amber fuel value, but do not interrupt the
@@ -81,6 +86,10 @@ local function status(o,a)
   local engine=q and q.engine==1
   local gearbox=q and q.gear==1
   local psi,changes=Strategy.pressure(o,a)
+  -- In a race, allow the other corners to complete the same pressure
+  -- window before asking for an unscheduled tyre-only stop. An existing
+  -- repair or fuel stop can still include the correction immediately.
+  if o.profile.type==3 and psi then a.psiSince=a.psiSince or o.t else a.psiSince=nil end
   local pressureMask=a.saved and (changes or 0)*16384 or psi and 128 or 0
   local wet=a.weather and a.weather~=a.current
   local due=l.plan and l.plan==l.lap and l.plan>0
@@ -91,16 +100,21 @@ local function status(o,a)
   local worthwhile=Strategy.repair(o,rem)
   local required=l.pitWindow=='OPEN' and f and not f.visitedWindow
   local other=called or puncture or worn or fuel or low or wear or wet or due or required
+  if psi and a.psiSince and not (a.saved and a.saved.tyre>0) and not (susp or bodyDamage or engine or gearbox or called or low or puncture)
+      and o.t-a.psiSince<15 and (rem or 3)>1.4 then
+    pressureMask=0
+  end
   a.pressureOnly=psi and not (other or worthwhile and (susp or bodyDamage) or engine or gearbox)
   other=other or psi
   local repair=worthwhile or other
   local mask=(called and 1 or 0)+(puncture and 2 or 0)+(repair and susp and 4 or 0)+(repair and bodyDamage and 8 or 0)
     +(worn and 16 or 0)+((fuel or low) and 32 or 0)+(wear and 64 or 0)+pressureMask
     +(wet and 256 or 0)+(due and 512 or 0)+(q and q.high and 1024 or 0)+(engine and 2048 or 0)+(gearbox and 4096 or 0)+(required and 8192 or 0)
+  if o.profile.type==3 and low then mask=mask+4194304 end
   local why=puncture and 'Прокол' or engine and 'Повреждён двигатель' or gearbox and 'Коробка передач' or called and 'Вызов в боксы' or low and 'Мало топлива'
-    or wet and 'Смена условий' or due and 'Плановый пит' or worthwhile and susp and 'Подвеска'
+    or wet and 'Смена условий' or worthwhile and susp and 'Подвеска'
     or worthwhile and bodyDamage and (q.pullLow and 'Хуже разгон' or 'Кузов') or worn and 'Износ шин' or fuel and 'Топливо до финиша'
-    or wear and 'Ресурс шин' or required and 'Окно пит-стопа' or psi and 'Давление шин'
+    or wear and 'Ресурс шин' or required and 'Окно пит-стопа' or psi and 'Давление шин' or due and 'Плановый пит'
   a.reason=why;a.puncture=puncture;a.susp=susp;a.damage=damage;a.psi=psi
   a.repair=repair and (susp or bodyDamage) or false
   a.engine=engine;a.gearbox=gearbox
@@ -189,10 +203,20 @@ end
 -- repair is added later. An alternative is deliberately a fresh draft.
 local function combine(o,a,p)
   local accepted=a.saved
-  if not accepted or p.mode~=1 or not (a.psi or accepted.manualPSI) then return end
+  if not accepted or p.mode~=1 or not (o.profile.type==3 or a.psi or accepted.manualPSI) then return end
   if accepted.lap and o.laps.lap and accepted.lap<o.laps.lap then return end
-  if a.psi then
-    if (accepted.fuel or 0)>0 then p.fuelFloor=accepted.fuel end
+  if a.psi or o.profile.type==3 then
+    if (accepted.fuel or 0)>0 and (o.profile.type==1 or accepted.manualFuel or accepted.byDriver) then
+      p.fuelFloor=accepted.fuel
+    end
+    if o.profile.type==3 and accepted.tyre>0 and not a.weather then
+      if p.tyre==0 then p.tyre=accepted.tyre end
+      if p.tyre==accepted.tyre then
+        for i=1,4 do
+          if p.psi[i]==0 then p.psi[i]=accepted.psi[i] end
+        end
+      end
+    end
     p.body=max(p.body,accepted.body)
     p.engine=p.engine or accepted.engine;p.susp=p.susp or accepted.susp
   end
@@ -304,6 +328,16 @@ function E.confirm(o)
     show(o,a,'edit');a.cursor=3;a.empty=not p.fuel or p.fuel==0
     return
   end
+  if p.retract then
+    -- A plan can go stale even while the driver holds R3. Never withdraw
+    -- the existing order on a stale forecast or after another intervention.
+    local f=o.forecast
+    if Race.current(o) and f.surplus and f.rate and f.surplus>=max(.3,o.settings.reserve or 0)*f.rate
+        and not f.raceDue and Order.recall(o,a.saved) then
+      Journal.note(o,a,'withdraw');E.close(o);return
+    end
+    E.close(o);E.open(o);return
+  end
   if (p.fuel or 0)<=0 and p.tyre==0 and p.body==1 and not p.susp and not p.engine then
     -- Keep an empty draft editable. In particular do not displace the last
     -- verified request in the native menu with a spurious "saved" state.
@@ -328,6 +362,7 @@ function E.move(o,dx,dy)
   local a=values(o)
   if not a.screen then return end
   if a.screen=='saved' then E.open(o) end
+  if a.plan and a.plan.retract then E.close(o);E.open(o) end
   a.revisionTitle=nil;a.screen='edit';a.expires=o.t+E.idle;a.editHint=nil
   local p=a.plan
   if dy~=0 then
@@ -348,7 +383,7 @@ function E.move(o,dx,dy)
     refreshFuel(o,p)
   elseif r==3 and o.vehicle.tank and o.vehicle.fuel then
     p.fuel=clamp((p.fuel or 0)+dx,0,p.free or floor(o.vehicle.tank))
-    p.fuelEdit=true
+    p.fuelEdit=true;p.manualFuel=true
   elseif r==4 then
     p.tyre=(p.tyre+dx)%(#a.tyres+1);p.autoSet=nil;p.manualPSI=nil
     p.pressureNote=nil
@@ -611,6 +646,13 @@ function E.update(o,s,slow)
     if not v.pitLane then
       a.stint=o.stint
       weather(o,s,a)
+      if o.profile.type==3 and a.saved and a.saved.lap and o.laps.lap and o.laps.lap>a.saved.lap then
+        -- The driver passed the entry. AC still has the approved work.
+        -- Keep it editable and check the amount again, without generating
+        -- a new order or issuing the same prompt at each timing line.
+        if o.laps.plan==a.saved.lap then o.laps.plan=nil;o.laps.nextLabel=0 end
+        a.saved.lap=o.laps.lap;a.saved.deferred=true
+      end
       local mask=status(o,a)
       local f=o.forecast
       if o.profile.type==1 and f and f.visit and f.practiceDue and not a.pressed
@@ -658,10 +700,14 @@ function E.update(o,s,slow)
         a.saved=nil;E.close(o)
       end
       local revise,label=Strategy.review(o,a)
-      if revise and not a.dead then
+      if revise and not a.dead and (not revise.retract or Order.canRecall(o,a.saved)) then
         a.plan=revise;a.mode=revise.mode;a.edited=false;refreshFuel(o,a.plan)
         show(o,a,'offer');a.revisionTitle=label
         if o.settings.warn and revise.unreachable then Notices.play(o,true,'engineer') end
+      end
+      if a.screen=='offer' and a.plan.retract and (not Order.canRecall(o,a.saved) or not f or f.raceDue
+          or not f.surplus or not f.rate or f.surplus<max(.3,o.settings.reserve or 0)*f.rate) then
+        E.close(o);a.driftShown=nil
       end
       if a.screen=='offer' and not a.revisionTitle then
         -- Corners can stabilise several seconds apart. Only update an

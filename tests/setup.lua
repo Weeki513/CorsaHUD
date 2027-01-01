@@ -84,7 +84,7 @@ function ac.tryToOpenRaceMenu(tab) assert(tab=='setup');openCount=openCount+1;re
 function ac.getSetupSpinners() return spin end
 function ac.getSetupSpinnerValue(k) return spin[k].value end
 function ac.setSetupSpinnerValue(k,n)
-  assert(editable and s.isInMainMenu and k~='FUEL')
+  assert(editable and s.isInMainMenu and (k~='FUEL' or s.raceSessionType==3))
   writeCount=writeCount+1;spin[k].value=n
   if k=='COMPOUND' then c.compoundIndex=n end
   return true
@@ -157,6 +157,58 @@ g.preset={n=1,ms=90000,mad=0,values={}}
 g.n=1;assert(P.build(a,s,c,spin).idx==1)
 g.n=2;assert(P.build(a,s,c,spin).idx==0)
 a.settings.tryCompound=false;assert(P.build(a,s,c,spin).idx==1)
-a.settings.tryCompound=true;s.raceSessionType=3;assert(P.build(a,s,c,spin).idx==1)
+a.settings.tryCompound=true;s.raceSessionType=3;assert(P.build(a,s,c,spin).idx==0)
 s.raceSessionType=1;s.rainIntensity=.5;assert(P.build(a,s,c,spin).idx==1)
+-- Clean laps qualify the compound independently of the PSI estimator.
+s.raceSessionType=3;s.rainIntensity=0
+g.gainN=nil;g.preset.eligible=2
+assert(P.build(a,s,c,spin).idx==0)
+ac.INIConfig.carData=read
+function ac.getSession() return {laps=14} end
+s.fuelConsumptionRate=1;c.fuelPerLap=0
+local Check=require('ch_setup_check')
+local function race()
+  local a,g=reset(true)
+  a.settings.reserve=.5
+  g.burn=2.7;g.burnN=4
+  add('ENGINE_LIMITER',100,95,105)
+  g.preset.values.ENGINE_LIMITER=97
+  g.preset.values.ABS=5;g.preset.values.TRACTION_CONTROL=4
+  for _,k in ipairs({'LF','RF'}) do
+    add('SPRING_RATE_'..k,120,90,140);g.preset.values['SPRING_RATE_'..k]=125
+  end
+  return a
+end
+-- A restart can expose motion carried over from the previous run before
+-- the first stationary frame. Never dismiss the new offer for that pulse.
+a=race();c.speedKmh=6;tick(a);assert(not a.setupDone)
+c.speedKmh=0;tick(a);assert(a.garage.choice.fuel.want==40)
+c.speedKmh=3;tick(a);c.speedKmh=0;tick(a)
+tap(a);assert(openCount==1);editable=true;tick(a);tick(a,120)
+assert(a.garage.confirmed and spin.FUEL.value==40 and a.startCheck.changed==10)
+assert(spin.ENGINE_LIMITER.value==97 and spin.ABS.value==5 and spin.TRACTION_CONTROL.value==4)
+assert(spin.SPRING_RATE_LF.value==125 and spin.SPRING_RATE_RF.value==125)
+stick(a,-1,0);tap(a);tick(a,120)
+assert(a.garage.returned and not a.startCheck and spin.FUEL.value==30 and spin.ABS.value==3)
+-- If all values already match there is still a visible readback. Verify
+-- physical sensor disagreement is retried then explicitly reported.
+for _,wrong in ipairs({true,false}) do
+  a=race()
+  for _,v in ipairs(P.build(a,s,c,spin).edits) do spin[v.k].value=v.want end
+  tick(a);tap(a);tick(a,130)
+  assert(a.garage.confirmed and a.startCheck and openCount==0 and writeCount==0)
+  c.wheels={}
+  for i,k in ipairs({'LF','RF','LR','RR'}) do c.wheels[i-1]={tyreStaticPressure=spin['PRESSURE_'..k].value} end
+  c.absModes=12;c.absMode=5;c.tractionControlModes=8;c.tractionControlMode=4
+  c.fuel=30;a.t=.3;Check.grid(a,c);assert(a.startCheck and not a.setupNotice)
+  c.fuel=wrong and 30 or 39.95
+  a.t=1.6;Check.grid(a,c);assert(a.setupNotice.ok==not wrong and not a.startCheck)
+end
+-- Changing one field while the prompt is visible must preserve it, with
+-- fresh consent for everything else. No asymmetric spring pair.
+a=race();tick(a);spin.FUEL.value=43;spin.SPRING_RATE_RF.value=122;tick(a,500);tick(a,500)
+assert(not a.setupDone and a.garage.choice and not a.garage.choice.fuel)
+tap(a);editable=true;tick(a);tick(a,120)
+assert(a.garage.confirmed and spin.FUEL.value==43 and spin.ABS.value==5)
+assert(spin.SPRING_RATE_RF.value==122 and spin.SPRING_RATE_LF.value==120)
 return 'OK matched pairs, controls, setup consent, grid tab, undo, trials, aborted writes, history and first estimates'

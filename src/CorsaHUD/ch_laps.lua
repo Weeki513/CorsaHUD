@@ -1,6 +1,7 @@
 -- Timers in ms, speed in km/h. Geometry is measured relative to the actual timing line.
 local U=require('ch_utils')
 local Pace=require('ch_pace')
+local Race=require('ch_race_fuel')
 local num,min,max,floor,abs=U.num,math.min,math.max,math.floor,math.abs
 local L={}
 local BINS=require('ch_reference').size
@@ -148,19 +149,21 @@ local function strategy(l,v,c,s,settings,profile)
   local inPit=v.pitLane or (v.pitBox and (v.speed or 0)<2)
   if inPit and l.plan and l.n and l.plan<=l.n+1 then l.plan=nil end
   Pace.update(l,v,s,inPit)
+  if s.raceSessionType==3 then Race.sample(l,v,s,inPit) end
   local rate=l.rate
-  l.remaining=nil;l.margin=nil;l.need=nil;l.targetLap=nil
+  l.remaining=nil;l.margin=nil;l.arrival=nil;l.need=nil;l.targetLap=nil
   if s.raceSessionType==3 and l.total and l.p and l.n and not s.isTimedRace then
     if l.plan and l.plan>l.n and l.plan<l.total then l.targetLap=l.plan end
     local remain=max(0,(l.targetLap or l.total)-l.n-l.p)
     l.remaining=remain
     if rate and fuel and remain>0 then
-      local margin=fuel-rate*(remain+settings.reserve)
+      l.arrival=fuel-rate*remain
+      local margin=l.arrival-rate*settings.reserve
       l.margin=margin
       l.need=max(0,-margin)
     end
   end
-  l.low=(l.range and l.range<1+settings.reserve and (not l.margin or l.margin<0)) or
+  l.low=(l.range and l.range<1+settings.reserve and (not l.arrival or l.arrival<0)) or
     (not rate and fuel and v.tank and fuel<v.tank*.045 and s.fuelConsumptionRate~=0)
   local start,finish=s.pitWindowStartTime,s.pitWindowEndTime
   if num(finish,1) and num(start,0) and finish>start then
@@ -210,6 +213,7 @@ function L.update(l,v,c,s,profile,settings,t,slow)
   local reset=(n and l.lastN and (n<l.lastN or n>l.lastN+1 or (n==l.lastN and ms and l.lastTime and ms+600<l.lastTime)))
     or (v.stamp and l.lastStamp and (v.stamp<l.lastStamp-1 or v.stamp-l.lastStamp>550))
   if n and l.lastN and n<l.lastN then
+    l.raceFuel=nil
     l.best=nil;l.previous=nil;l.previousInvalid=nil;l.reference=nil;l.cut=false;l.plan=nil
   end
   if reset then

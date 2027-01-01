@@ -13,6 +13,8 @@ local Notices=require('ch_notices')
 local Engineer=require('ch_engineer')
 local Book=require('ch_book')
 local Garage=require('ch_garage')
+local Race=require('ch_race_fuel')
+local Check=require('ch_setup_check')
 local Stint=require('ch_stint')
 local Forecast=require('ch_strategy')
 local Coach=require('ch_coach')
@@ -43,6 +45,7 @@ function M.finish(o)
   o.damageFile=nil;o.damageError=nil;o.damageSegment=1
   Engineer.reset(o);Order.reset(o)
   o.duel=nil;o.trainer=nil;o.coach=nil;o.book=nil;o.stint=nil;o.forecast=nil;o.garage=nil;o.setupDone=nil;o.garageR3=nil
+  o.setupPending=nil;o.setupNotice=nil;o.startCheck=nil;o.startRestart=nil;o.startBurn=nil
   Notices.release(o)
   Cache.clear(o)
   if o.rec then U.safe('close',R.close,o.rec) end
@@ -53,6 +56,7 @@ local function begin(o,c,s)
   M.finish(o)
   o.failed={}
   o.session=s.currentSessionIndex;o.tyreSet=0;o.boxTyres=nil
+  o.startRestart=o.restarting;o.restarting=nil
   o.t=0;o.geometry=nil;o.started=nil;o.finished=nil;o.practice=nil
   o.profile=P.new(c,s.raceSessionType,o.settings)
   o.track=T.new(s)
@@ -124,7 +128,7 @@ function M.update(o,s)
   if o.dirty or o.session~=s.currentSessionIndex or o.profile.type~=s.raceSessionType then begin(o,c,s) end
   o.singlePractice=s.carsCount==1 and s.raceSessionType==1 and not s.isReplayActive and not c.isAIControlled
   if not o.book and o.settings.history and o.settings.engineer then protect(o,'book',Book.read,o,s,c) end
-  if not o.setupDone then protect(o,'garageAuto',Garage.prepare,o,s,c) end
+  if not o.setupDone or o.setupPending then protect(o,'garageAuto',Garage.prepare,o,s,c) end
   if not o.settings.enabled or not s.isLive or s.isPaused or s.isReplayActive or s.isInMainMenu
      or s.isLookingAtSessionResults or not c.physicsAvailable or not c.isActive then leave(o,s.isPaused and not s.isReplayActive and not s.isInMainMenu);return end
   local dt=U.num(s.dt,0,5) or 0
@@ -171,6 +175,8 @@ function M.update(o,s)
   o.started=s.isSessionStarted
   o.finished=s.isSessionFinished or c.isRaceFinished
   o.online=s.isOnlineRace
+  if o.startCheck then protect(o,'setupCheck',Check.grid,o,c) end
+  if o.setupNotice and o.t>=o.setupNotice.expires then o.setupNotice=nil end
   o.timed=s.isTimedRace
   if slow and (v.pitBox or v.pitLane or o.boxTyres) and Order.sameCompoundChange(o) then
     M.tyres(o,0)
@@ -182,6 +188,9 @@ function M.update(o,s)
   end
   if o.settings.ghost or o.duel or o.laps.duel then
     if not protect(o,'comparison',Duel.sync,o,s) then o.laps.duel=nil end
+  end
+  if slow and s.raceSessionType==3 then
+    o.laps.seed=Race.seed(o) or o.startBurn
   end
   local timeOk=protect(o,'laps',L.update,o.laps,v,c,s,o.profile,o.settings,o.t,slow)
   if o.settings.ghost or o.guide then

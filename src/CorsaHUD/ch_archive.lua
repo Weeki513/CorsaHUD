@@ -189,11 +189,11 @@ function A.part(t,body,key,cfg)
   return true
 end
 local function near(a,b,tolerance) return not a or not b or abs(a-b)<=tolerance end
-local function matches(b,c)
+local function matches(b,c,anyLoad)
   return near(b.temp,c.temp,4) and near(b.air,c.air,5) and near(b.grip,c.grip,.02)
     and near(b.wearRate,c.wearRate,.001) and near(b.fuelRate,c.fuelRate,.001)
     and near(b.wet,c.wet,.1) and near(b.ballast,c.ballast,.5) and near(b.restrictor,c.restrictor,.5)
-    and near(b.fuel,c.fuel,c.tank and max(10,c.tank*.3) or 25)
+    and (anyLoad or near(b.fuel,c.fuel,c.tank and max(10,c.tank*.3) or 25))
     and (not b.wet or not c.wet or (b.wet>.12)==(c.wet>.12))
 end
 local function same(a,b)
@@ -227,6 +227,36 @@ local function tyre(out,b)
   if g.code~=b.code then return end
   return g
 end
+local function sample(out,b,c,key)
+  local g=tyre(out,b)
+  if g and b.tyre==c.tyre and b.code==c.code then
+    for j=1,4 do if not near(b.target[j],c.targets and c.targets[j],.2)
+      or not near(b.lo[j],c.lo and c.lo[j],1) or not near(b.hi[j],c.hi and c.hi[j],1) then g=nil;break end end
+  end
+  if g then
+    for j=1,4 do
+      if b.gain[j] and abs(b.gain[j])<=35 and b.psi[j] and b.hot[j] then
+        local a=g.gain[j];a[#a+1]=b.gain[j]
+        local pts=g.points[j];pts[#pts+1]={b.psi[j],b.hot[j]}
+      end
+    end
+  end
+  if g and not b.sensorOnly then
+    thermalSample(g,b)
+    Compare.sample(g,b,c,options,key)
+    g.n=g.n+1;g.times[#g.times+1]=b.ms
+    if not b.unstable and b.burn and b.burn>.01 and b.burn<=(c.tank or 2000) and
+        (not c.race or b.fuelRate and c.fuelRate and c.fuelRate>0) and near(b.fuelRate,c.fuelRate,.001) then
+      g.burn[#g.burn+1]=b.burn
+    end
+    local wear=0
+    for j=1,4 do
+      wear=max(wear,b.delta[j] or 0)
+    end
+    if wear>0 and near(b.wearRate,c.wearRate,.001) then g.wear[#g.wear+1]=wear end
+  end
+  return g
+end
 function A.aggregate(out,t,c,key)
   local prev,prior
   local all={}
@@ -234,32 +264,32 @@ function A.aggregate(out,t,c,key)
     if not b.sensorOnly then
       all[#all+1]=b.ms*.001
       out.total=out.total+1
+      -- A fuel load should not suppress its own evidence on a restart.
+      -- Only this estimate pools different starting loads and compounds.
+      if (c.race or c.startSetup) and not b.changed and not b.unstable and matches(b,c,true)
+        and b.burn and b.burn>.01 and b.burn<=(c.tank or 2000)
+        and b.fuelRate and c.fuelRate and c.fuelRate>0 and b.ms>=10000 then
+        local pool=out.startFuel or {rates={},fastest=b.ms}
+        pool.rates[#pool.rates+1]=b.burn
+        pool.fastest=min(pool.fastest,b.ms)
+        out.startFuel=pool
+      end
+    end
+    -- A change in starting fuel must not erase the baseline on restart.
+    -- Keep the wider garage cohort separate from PRs, ghosts and live advice.
+    if c.race and c.startSetup and not b.changed and matches(b,c,true) then
+      out.grid=out.grid or {tyres={}}
+      local grid=sample(out.grid,b,c,key)
+      if grid and not b.sensorOnly and (not grid.fast or b.ms<grid.fast.ms) then
+        local best=copy(b,key)
+        best.trace=nil;best.trail=nil;best.braking=nil
+        grid.fast=best
+      end
     end
     if matches(b,c) and not b.changed then
-      local g=tyre(out,b)
-      if g and b.tyre==c.tyre and b.code==c.code then
-        for j=1,4 do if not near(b.target[j],c.targets and c.targets[j],.2)
-          or not near(b.lo[j],c.lo and c.lo[j],1) or not near(b.hi[j],c.hi and c.hi[j],1) then g=nil;break end end
-      end
-      if g then
-        for j=1,4 do
-          if b.gain[j] and abs(b.gain[j])<=35 and b.psi[j] and b.hot[j] then
-            local a=g.gain[j];a[#a+1]=b.gain[j]
-            local pts=g.points[j];pts[#pts+1]={b.psi[j],b.hot[j]}
-          end
-        end
-      end
+      local g=sample(out,b,c,key)
       if g and not b.sensorOnly then
-        thermalSample(g,b)
-        Compare.sample(g,b,c,options,key)
         out.n=out.n+1
-        g.n=g.n+1;g.times[#g.times+1]=b.ms
-        if b.burn and near(b.fuelRate,c.fuelRate,.001) then g.burn[#g.burn+1]=b.burn end
-        local wear=0
-        for j=1,4 do
-          wear=max(wear,b.delta[j] or 0)
-        end
-        if wear>0 and near(b.wearRate,c.wearRate,.001) then g.wear[#g.wear+1]=wear end
         if not g.fast or b.ms<g.fast.ms then g.fast=copy(b,key) end
         -- A faster time-only PR must not erase the last renderable lap.
         if c.guide and b.trail and b.trace and (not g.playable or b.ms<g.playable.ms) then
@@ -318,7 +348,24 @@ local function calibration(points)
   for i=1,#offsets do deviations[i]=abs(offsets[i]-bias) end
   return k,bias,median(deviations)
 end
+local function finishGroup(g)
+  Compare.finish(g)
+  if g.thermal and #g.thermal[1]>=3 then
+    g.coreN=#g.thermal[1];g.typicalCore={}
+    for i=1,4 do g.typicalCore[i]=median(g.thermal[i]) end
+  end
+  g.thermal=nil
+  g.wearN=#g.wear;g.burnN=#g.burn;g.burn=median(g.burn);g.wear=median(g.wear);g.ms=median(g.times);g.times=nil
+  g.slope={};g.offset={};g.gainN={};g.scatter={}
+  for j=1,4 do g.gainN[j]=#g.gain[j];g.gain[j]=median(g.gain[j]);g.slope[j],g.offset[j],g.scatter[j]=calibration(g.points[j]) end
+  g.points=nil
+end
 function A.finish(out)
+  local pool=out.startFuel
+  if pool then
+    pool.n=#pool.rates;pool.rate=median(pool.rates);pool.rates=nil
+    if pool.n<2 then out.startFuel=nil end
+  end
   out.pitLoss=median(out.transit);out.stops=#out.transit;out.transit=nil
   for _,g in pairs(out.tyres) do
     if g.fast then g.fast.trace=Reference.unpack(g.fast.trace,g.fast.ms) end
@@ -326,16 +373,15 @@ function A.finish(out)
       if g.fast and g.fast.trace and g.fast.trail==g.playable.trail then g.playable=nil
       else g.playable.trace=Reference.unpack(g.playable.trace,g.playable.ms) end
     end
-    Compare.finish(g)
-    if g.thermal and #g.thermal[1]>=3 then
-      g.coreN=#g.thermal[1];g.typicalCore={}
-      for i=1,4 do g.typicalCore[i]=median(g.thermal[i]) end
+    finishGroup(g)
+  end
+  if out.grid then
+    out.grid=out.grid.tyres
+    for k,g in pairs(out.grid) do
+      local nearLoad=out.tyres[k]
+      if nearLoad and nearLoad.n>=2 and nearLoad.preset or g.n<2 then out.grid[k]=nil
+      else finishGroup(g) end
     end
-    g.thermal=nil
-    g.burnN=#g.burn;g.burn=median(g.burn);g.wear=median(g.wear);g.ms=median(g.times);g.times=nil
-    g.slope={};g.offset={};g.gainN={};g.scatter={}
-    for j=1,4 do g.gainN[j]=#g.gain[j];g.gain[j]=median(g.gain[j]);g.slope[j],g.offset[j],g.scatter[j]=calibration(g.points[j]) end
-    g.points=nil
   end
   return out
 end
@@ -348,6 +394,7 @@ local function pack4(t)
   return r
 end
 function A.transport(out)
+  if out.grid then A.transport({tyres=out.grid}) end
   for _,g in pairs(out.tyres) do
     if g.fast then g.fast.psi=pack4(g.fast.psi);g.fast.hot=pack4(g.fast.hot) end
     if g.stable then g.stable.psi=pack4(g.stable.psi);g.stable.hot=pack4(g.stable.hot) end

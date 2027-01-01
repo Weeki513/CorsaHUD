@@ -46,12 +46,24 @@ local function finish(o,j,stage,message,detail)
       stage,j.seq or 0,j.reads or 0,j.decisions.resyncs or 0,1000*(j.peak or 0),j.slowest or '-',1000*(j.ocr or 0)))
   end
 end
+local function dropReceipt(o,p)
+  if o.engineer and o.engineer.saved==p then
+    o.engineer.saved=nil;o.engineer.folded=nil;o.engineer.drift=nil
+    if o.laps and o.laps.plan==p.lap then o.laps.plan=nil;o.laps.nextLabel=0 end
+  end
+end
 local function abort(o,j,why)
   j.check=nil
   if j.cleanup then
     j.failed=true
     local message='В AC остался заказ'
-    if why=='Настройки изменены' then message='В AC ручной план';j.failed=false end
+    if why=='Настройки изменены' then
+      message='В AC ручной план';j.failed=false
+      if j.retract then
+        o.owner=nil;o.inMenu=nil;o.lastMenu=nil;o.laneCheck=nil
+        dropReceipt(o,j.retract)
+      end
+    end
     finish(o,j,'kept',message,why)
     return
   end
@@ -250,7 +262,10 @@ local function step(o,j,s)
     local d=j.decisions
     if j.cleanup and not j.ownershipChecked then
       local normalized=Planner.normalize(j.target,raw)
-      if not normalized or not (Planner.belongs(j.original,raw) or j.source.edit and
+      -- After service AC can reset inactive rows itself. Before service
+      -- even one changed row means we no longer own the approved order.
+      if not normalized or j.retract and Planner.signature(raw)~=Planner.signature(j.original)
+          or not (Planner.belongs(j.original,raw) or j.source.edit and
           Planner.recover(j.source.target,raw,{before=j.original,edit=j.source.edit,expected=j.source.expected})) then
         return abort(o,j,'Настройки изменены')
       end
@@ -293,8 +308,9 @@ local function step(o,j,s)
       if last~=j.final then return abort(o,j,'Заказ изменился') end
       if j.cleanup then
         o.owner=nil;o.inMenu=nil;o.lastMenu=nil;o.laneCheck=nil
-        finish(o,j,'cleared','Пит-меню сброшено',Planner.summary(raw))
-        j.untilTime=o.t
+        if j.retract then dropReceipt(o,j.retract) end
+        finish(o,j,'cleared',j.retract and 'Долив снят в AC' or 'Пит-меню сброшено',Planner.summary(raw))
+        j.untilTime=o.t+(j.retract and 6 or 0)
         return
       end
       o.owner={raw=raw,token=j.token,target=j.target}
@@ -541,6 +557,30 @@ local function consumed(o,j,v)
     o.retire={owner=u,due=o.t+.45}
   end
 end
+local function clearOwned(o,u,retract)
+  local j={key=o.rec and o.rec.key,stage='local',seq=0,decisions={},litres=0,
+    cleanup=true,original=u.raw,source=u,target=Planner.neutral(u.target),priorStage=o.order.stage,
+    retract=retract}
+  o.retire=nil;o.order=j
+  local ok,err=pcall(launch,o,j)
+  if not ok then U.report('pit cleanup',err);abort(o,j,'Модуль недоступен') end
+end
+-- Explicit recall is narrower than post-service cleanup: only an intact,
+-- matched, fuel-only receipt may be withdrawn. Re-read twice before input.
+function O.canRecall(o,p)
+  local u,j=o.owner,o.order
+  local t=u and u.target
+  return o.profile.type==3 and p and not p.manualFuel and p.mode==1 and p.tyre==0 and p.body==1
+    and not p.engine and not p.susp and j and j.check and j.stage=='matched' and not j.closed
+    and not j.active and not j.arrive and not j.wasLane and o.inMenu==j and u and u.raw and t
+    and t==j.target and j.token and u.token==j.token and t[1]>0 and t[1]==p.fuel and t[2]=='NONE'
+    and t[7]=='NO' and t[8]=='NO' and t[9]=='NO'
+end
+function O.recall(o,p)
+  if not O.canRecall(o,p) or held() or not allowed(o,ac.getSim(),true) then return false end
+  clearOwned(o,o.owner,p)
+  return true
+end
 local function retire(o,s)
   local q=o.retire
   if not q or o.t<q.due then return end
@@ -557,12 +597,7 @@ local function retire(o,s)
   end
   if s.needsDPad or held() or
       o.engineer and (o.engineer.screen or o.engineer.pressed) or not allowed(o,s,true) then return end
-  local u=q.owner
-  local j={key=o.rec and o.rec.key,stage='local',seq=0,decisions={},litres=0,
-    cleanup=true,original=u.raw,source=u,target=Planner.neutral(u.target),priorStage=o.order.stage}
-  o.retire=nil;o.order=j
-  local ok,err=pcall(launch,o,j)
-  if not ok then U.report('pit cleanup',err);abort(o,j,'Модуль недоступен') end
+  clearOwned(o,q.owner)
 end
 function O.update(o,s,slow)
   local j=o.order

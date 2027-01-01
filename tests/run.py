@@ -68,7 +68,7 @@ if __name__=='__main__':
     arg.add_argument('--save',type=P)
     a=arg.parse_args()
     basic(a.samples)
-    for case in ('setup','monza_fixes','monza_220','monza_230','monza_240','orders','refuel','practice','team','engineer'):
+    for case in ('setup','monza_fixes','monza_220','monza_230','monza_240','orders','refuel','practice','team','race_fuel','review','engineer'):
         print(vm(case+'.lua')[1])
     rt,_=vm("draw.lua")
     print("PASS %d geometry cases and %d simulated draws" % rt.globals().testDraw())

@@ -231,7 +231,15 @@ function M.finish(g)
   end
   local advantage=best~=anchor and contrast(anchor,best,q.tolerance) or nil
   if not (advantage and advantage.faster) then advantage=nil end
-  g.preset={values=best.values,n=best.n,ms=best.median,mad=best.spread,best=best.times[1],
+  -- With sparse evidence only reuse settings shared by every eligible lap.
+  -- A single outlier, even a personal best, cannot establish a geometry.
+  local common,n={},0
+  for k,v in pairs(best.values) do common[k]=v end
+  for _,v in ipairs(list) do
+    n=n+v.n
+    for k,x in pairs(common) do if v.values[k]~=x then common[k]=nil end end
+  end
+  g.preset={values=best.values,common=n>=2 and best.n<3 and common or nil,eligible=n,n=best.n,ms=best.median,mad=best.spread,best=best.times[1],
     trials=trials,advantage=advantage,variants=#list}
 end
 return M

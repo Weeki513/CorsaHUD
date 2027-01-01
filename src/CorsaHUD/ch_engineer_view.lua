@@ -37,6 +37,7 @@ local function guidance(o,a,y)
   local text=a.fired and 'Другой план · отпусти R3'
     or hold>=E.tap and 'Держи для другого плана'
     or a.wake and 'План открыт  ·  Отпусти R3'
+    or a.plan and a.plan.retract and 'Снять заказ на долив'
     or a.mode==4 and 'Закрыть     /     ↔  Сменить тактику'
     or 'Принять    /    2,5 с другой план    /    Стик'
   P.mid(50,y,374,26,text,15.5,a.fired and C.lapBest or C.paper)
@@ -72,7 +73,7 @@ function V.status(o)
   local low=o.forecast and o.forecast.practiceDue
   local text,tone=j and j.message,C.amber
   if j and j.active then
-    text=j.cleanup and (j.priorStage=='verified' and 'Пит выполнен  ·  Сброс меню AC' or 'Сброс меню для следующего пита') or 'Передаю заказ в AC'
+    text=j.retract and 'Снимаю долив в AC' or j.cleanup and (j.priorStage=='verified' and 'Пит выполнен  ·  Сброс меню AC' or 'Сброс меню для следующего пита') or 'Передаю заказ в AC'
     tone=C.paper
   elseif j and j.seenLabel and o.vehicle.pitBox then
     text=j.seenLabel
@@ -100,7 +101,7 @@ function V.status(o)
     if inPlan(o) and not o.vehicle.pitLane then return end
     text=o.vehicle.pitLane and 'Долив не подтверждён' or 'Нужна дозаправка  ·  R3 открыть план'
     tone=C.red
-  elseif j and j.stage=='verified' and j.untilTime and o.t<j.untilTime then
+  elseif j and (j.stage=='verified' or j.stage=='cleared') and j.untilTime and o.t<j.untilTime then
     tone=C.lapBest
   elseif o.lastMenu and o.vehicle.pitLane then
     text='Прошлый заказ  ·  '..o.lastMenu
@@ -214,11 +215,14 @@ function V.draw(o)
     P.countdown(0,h,438,14,o.t,a.expires,E.idle,warn and C.amber or C.lime)
     local title=a.revisionTitle or a.reason or 'Боксы'
     P.text(15,4,247,27,title,19,C.lapBest)
-    local when=p.lap and ('Круг '..p.lap) or 'Ближайший въезд'
+    local when=p.retract and 'Отмена пита' or p.lap and ('Круг '..p.lap) or 'Ближайший въезд'
     P.right(258,4,165,27,when,17.5,C.paper)
     P.line(15,33,423,33,C.line,1)
     P.text(15,35,93,31,'Топливо',17.5,C.mid)
-    P.right(115,35,308,31,m.fuel,22,C.white)
+    local receipt=o.order
+    local already=receipt and receipt.stage=='matched' and receipt.check and receipt.litres==p.fuel and (p.fuel or 0)>0
+    local fuel=p.retract and a.saved and ('Снять +'..a.saved.fuel..' л') or already and ('Уже в AC  '..m.fuel) or m.fuel
+    P.right(115,35,308,31,fuel,22,C.white)
     P.text(15,65,93,30,'Шины',17.5,C.mid)
     P.right(115,65,308,30,m.tyres,20,C.white)
     local y=96
