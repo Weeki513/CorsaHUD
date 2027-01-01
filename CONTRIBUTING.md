@@ -2,6 +2,24 @@
 
 Use a clean checkout. The game and a driver's recordings are optional for the tests below. Builds are local and never install anything into a running simulator.
 
+## Versioning
+
+[Version policy](docs/versioning.md) · The source of truth is the VERSION entry in `src/CorsaHUD/manifest.ini`. The HUD, installer, report viewer and bundle names use the same value. The public line starts at 0.1.0. Select the current GitHub release via Latest, since legacy 2.x and 3.x test tags remain in the archive.
+
+Use a local testing branch for private builds. Start a target once, then increment the build on each iteration. Only a reviewed aggregate goes to main. Keep private commits, local tags, telemetry and user settings out of the public history. Use a squash when bringing the reviewed result to main. A public version must be one patch, minor or explicitly chosen major step beyond the previous public release.
+
+```sh
+python tools/versioning.py show
+python tools/versioning.py patch --dry-run
+python tools/versioning.py patch       # begin the next patch at beta.1.1
+python tools/versioning.py build       # beta.1.2
+python tools/versioning.py cycle       # beta.2.1
+python tools/versioning.py rc          # rc.1.1
+python tools/versioning.py finalize    # remove the testing suffix
+```
+
+Use `minor --stage alpha` for an experimental new feature, then `beta` to advance the stage. The commands only change the source manifest. They never install, commit, create tags or publish. Record one summary per public version at the top of CHANGELOG.md. Avoid publishing a release for a documentation-only change.
+
 ## Test
 
 The reference test environment uses Python 3.12, Lupa 2.9 with Lua 5.1 and Node.js. The offline installer uses the Python standard library only.
@@ -10,6 +28,7 @@ The reference test environment uses Python 3.12, Lupa 2.9 with Lua 5.1 and Node.
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install lupa==2.9
+python tests/versioning_check.py
 python tests/run.py --samples dist/samples
 python tests/capture_check.py
 python tests/studio_check.py

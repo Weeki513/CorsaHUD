@@ -317,7 +317,7 @@ async function renderPage(){
  const [path,query]=location.hash.slice(1).split('?'),[view,sid]=path.split('/');
  tab=Object.hasOwn(tabs,view)?view:'overview';S=byId.get(sid)||S||runs[0];
  $('#nav').innerHTML=Object.entries(tabs).map(([k,v])=>`<a href="#${k}/${S?.id||''}" ${tab===k?'aria-current="page"':''}>${v}</a>`).join('');
- document.title=(S?course(S)+' · '+tabs[tab]+' — ':'')+'CorsaHUD Studio';
+ document.title=(S?course(S)+' · '+tabs[tab]+' — ':'')+'CorsaHUD Studio'+(db.viewerVersion?' '+db.viewerVersion:'');
  scrollTo(0,0);
  if(!S&&db.retained?.length){
    page.innerHTML=empty('Нет свежих заездов','После 48 часов настройки и рекордные круги хранятся отдельно.',btn('Настройки и рекорды','retained','secondary','book'));return;

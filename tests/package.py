@@ -51,14 +51,20 @@ def verify(pkg,base,samples,ac=None):
         fixture(game/"content/cars/mercedes_sls_gt3/ui/ui_car.json",'{"class":"gt3"}')
     digest=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
     before={p:digest(p) for p in foreign+list((home/"telemetry").rglob("*.tsv"))}
-    print(run(root,5,game,docs))
+    version=json.loads((root/"checksums.json").read_text())["version"]
+    result=run(root,5,game,docs)
+    assert "CorsaHUD "+version+" ·" in result
+    assert pkg.stem=="CorsaHUD-"+version+"-macOS"
+    print(result)
     report=Path(run(root,0,game,docs,extra=["--no-open"]).splitlines()[-1])
     assert report==home/"reports/CorsaHUD-Studio.html"
     assert report.stat().st_mode&0o077==0
     html=report.read_text(encoding="utf-8")
     assert 'id="database">' in html and '<!--data-->' not in html
+    assert '"viewerVersion":"'+version+'"' in html
     assert run(root,0,game,docs,extra=["--no-open"]).endswith(str(report))
     run(root,1,game,docs)
+    assert json.loads((app/".corsahud.json").read_text())["version"]==version
     import sys
     sys.path.insert(0,str(ROOT/"tools"))
     import garage
@@ -90,6 +96,15 @@ def verify(pkg,base,samples,ac=None):
         if (base/"report").exists():shutil.copyfile(result,base/"report/test.html")
     assert before=={p:digest(p) for p in before}
     print("PASS Finder scripts, verification, garage, idempotent update, rollback, remove twice, restore, preserved preferences/telemetry and unrelated files")
+    # Mismatched and malformed version labels must not reach the game.
+    manifest=root/"apps/lua/CorsaHUD/manifest.ini"
+    original=manifest.read_bytes()
+    manifest.write_bytes(original.replace(version.encode(), b"0.0.0-alpha.1.1"))
+    assert 'версию комплекта' in run(root,5,game,docs,False)
+    manifest.write_bytes(original.replace(version.encode(), b"0.1.0-beta.01.1"))
+    assert 'manifest.ini' in run(root,5,game,docs,False)
+    manifest.write_bytes(original)
+    assert json.loads((app/".corsahud.json").read_text())["version"]==version
     # Each unsafe substitution happens only in this throwaway fixture.
     marker=app/".corsahud.json"
     saved=marker.read_bytes()
@@ -112,8 +127,11 @@ def verify(pkg,base,samples,ac=None):
     assert before=={p:digest(p) for p in before}
     print("PASS unmarked install, local edits, extra symlink and package damage refused")
 if __name__=="__main__":
+    import sys
+    sys.path.insert(0,str(ROOT/"tools"))
+    from versioning import current
     ap=argparse.ArgumentParser()
-    ap.add_argument("--zip",type=Path,default=ROOT/"distribution/CorsaHUD-3.4.0-macOS.zip")
+    ap.add_argument("--zip",type=Path,default=ROOT/f"distribution/CorsaHUD-{current()}-macOS.zip")
     ap.add_argument("--samples",type=Path)
     ap.add_argument("--ac",type=Path)
     ap.add_argument("--keep-report",type=Path)

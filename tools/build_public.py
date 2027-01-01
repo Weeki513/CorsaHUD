@@ -1,9 +1,9 @@
 """Build a clean macOS/CrossOver release, including a fresh, reproducible pit helper."""
 from pathlib import Path
 import argparse
-import re
 import subprocess
 import tempfile
+import versioning
 
 from build_view import build
 from studio import FILES as STUDIO
@@ -13,15 +13,14 @@ from package_core import NAME, ROOT, all_files, archive, copy, finalize, sha
 ART = ('CHDigits.txt', 'CHDigits.png', 'icon.png', 'manifest.ini', 'radar-fade.png',
        'radar-open.png', 'radar-gt.png', 'ch-alert.wav', 'ch-radio.wav')
 DOCS = ('README.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'docs/guide.md', 'docs/preview.png',
-        'tools/manager.py', 'tools/garage.py', 'tools/pit_arrows.c')
+        'tools/manager.py', 'tools/versioning.py', 'tools/garage.py', 'tools/pit_arrows.c', 'docs/versioning.md')
 
 
 def prepare(root):
     src = ROOT / 'src/CorsaHUD'
     dest = root / APP
-    version = (src / 'manifest.ini').read_text(encoding='utf-8')
-    if not re.search(r'^VERSION\s*=\s*' + re.escape(VERSION) + r'\s*$', version, re.M):
-        raise ValueError('Version mismatch in manifest.ini and manager.py')
+    if str(versioning.read(src / 'manifest.ini')) != VERSION:
+        raise ValueError('Source manifest changed during the build')
     for name in ART + ('CorsaHUD.lua',):
         copy(src / name, dest / name)
     for path in sorted(src.glob('ch_*.lua')):

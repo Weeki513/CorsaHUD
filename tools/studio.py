@@ -13,6 +13,7 @@ import studio_data as data
 import studio_storage as storage
 import studio_records
 import studio_export
+import versioning
 
 MARKER = '<!-- CorsaHUD Studio · private · 1 -->'
 OPEN = '<script type="application/json" id="database">'
@@ -135,7 +136,7 @@ def build_catalog(root,game,old=None,limit=DETAIL,metadata=META,include=(),expor
         output.append(s)
     output.sort(key=lambda s:(s['date'],s['id']),reverse=True)
     stats['details']=sum(len(s['data']) for s in output)
-    return dict(format=FORMAT, created=int(time.time()), stats=stats, runs=output, retained=studio_records.retained(root),
+    return dict(format=FORMAT, viewerVersion=str(versioning.current()), created=int(time.time()), stats=stats, runs=output, retained=studio_records.retained(root),
                 trace=data.CHANNELS, channels=data.ENGINEERING)
 
 

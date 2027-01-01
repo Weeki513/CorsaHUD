@@ -401,10 +401,10 @@ local function data(o,meters)
 end
 function O.draw(o,n,meters)
   local p,cfg=o.profile,o.settings
-  if not p then ui.text('CorsaHUD  /  ожидание сессии');return end
+  if not p then ui.text('CorsaHUD '..U.version()..'  /  ожидание сессии');return end
   local pending=cfg.dirty
   cfg.dirty=false
-  ui.text(p.id)
+  ui.textWrapped('CorsaHUD '..U.version()..'   /   '..p.id)
   ui.text(p.profile..'   /   '..p.mode..'   /   '..U.short(o.track.name,23))
   ui.separator()
   toggle(cfg,'enabled','CorsaHUD включён')

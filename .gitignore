@@ -8,6 +8,7 @@
 !/docs/
 /docs/*
 !/docs/guide.md
+!/docs/versioning.md
 !/docs/preview.png
 !/src/
 /src/*
@@ -41,6 +42,7 @@
 !/tools/
 /tools/*
 !/tools/manager.py
+!/tools/versioning.py
 !/tools/studio.py
 !/tools/studio_data.py
 !/tools/studio_records.py
@@ -70,6 +72,7 @@
 !/tests/field_check.py
 !/tests/analysis.js
 !/tests/package.py
+!/tests/versioning_check.py
 !/tests/menu_cells.py
 !/tests/library_check.py
 !/tests/capture_check.py

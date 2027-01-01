@@ -1,6 +1,23 @@
 -- Lua 5.1 / CSP 0.2.5. A missing measurement is nil. Zero is data.
 local M = {}
 local min, max, floor, abs = math.min, math.max, math.floor, math.abs
+-- Read once, outside the rendering loop. Older CSP hosts might not expose
+-- ScriptOrigin, so try the standard Lua Apps directory as well.
+local cachedVersion
+function M.version()
+  if cachedVersion then return cachedVersion end
+  local function lookup(folder,suffix)
+    if not folder or not io.load then return end
+    local dir=ac.getFolder(folder)
+    if not dir or dir=='' then return end
+    local text=io.load(dir..suffix..'/manifest.ini','')
+    return text:match('[\r\n]%s*VERSION%s*=%s*([%w%.%-]+)')
+  end
+  local ok,value=pcall(lookup,ac.FolderID and ac.FolderID.ScriptOrigin,'')
+  if not ok or not value then ok,value=pcall(lookup,ac.FolderID and ac.FolderID.Root,'/apps/lua/CorsaHUD') end
+  cachedVersion=ok and value or '?'
+  return cachedVersion
+end
 function M.valid(v)
   return type(v)=='number' and v==v and abs(v)<1e12
 end

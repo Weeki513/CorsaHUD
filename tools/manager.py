@@ -2,9 +2,15 @@
 from pathlib import Path
 import argparse, base64, datetime as dt, hashlib, json, os, re, shutil, subprocess, sys, tempfile
 import garage
+import versioning
 
 BUNDLE = Path(__file__).resolve().parents[1]
-VERSION = "3.4.0"
+try:
+    VERSION = str(versioning.current())
+except (OSError, ValueError):
+    if __name__ == "__main__":
+        raise SystemExit("CorsaHUD · ошибка версии в manifest.ini. Распакуйте комплект заново.") from None
+    raise
 DOCS = Path.home()/"Documents"/"Assetto Corsa"
 APP = Path("apps/lua/CorsaHUD")
 STAMP = ".corsahud.json"
@@ -49,7 +55,7 @@ def verify(root=BUNDLE):
     files=spec["files"]
     required=CRITICAL|{"ch-alert.wav","ch-radio.wav","ch_damage.lua","ch_clearance.lua","ch_perimeters.lua","ch_clock.lua","ch_fuel.lua","ch_notices.lua","ch_pace.lua","ch_race_fuel.lua","ch_lap_estimate.lua","ch_wear.lua","ch_tyres.lua","ch_engineer.lua","ch_engineer_view.lua","ch_messages.lua","ch_reference.lua","ch_ghost.lua","ch_duel.lua","ch_ghost_catalog.lua","ch_ghost_profile.lua","ch_ghost_worker.lua","ch_cue.lua","ch_trail.lua","ch_pit_worker.lua","ch_pit_type.lua","ch_pit_menu.lua","ch_pit_plan.lua","ch_order.lua","CHPit.exe","ch_archive.lua","ch_archive_worker.lua","ch_library.lua","ch_library_worker.lua","ch_ring.lua","ch_coach.lua","ch_strategy.lua","ch_pressure.lua","ch_stint.lua","ch_garage.lua","ch_capture.lua","ch_book.lua","ch_setup_compare.lua","ch_setup_check.lua","ch_trainer.lua","ch_trainer_worker.lua","ch_corner.lua","ch_corner_store.lua","ch_circuit.lua","ch_review.lua","ch_field.lua","ch_retention.lua","ch_retention_worker.lua"}
     require(set((APP/k).as_posix() for k in required)<=files.keys(),"Неполная опись файлов.")
-    require({"tools/studio.py","tools/studio_data.py","tools/studio_app.py","tools/studio_storage.py","tools/studio_export.py","tools/studio_records.py","00 Аналитика.command"}<=files.keys()
+    require({"tools/versioning.py","tools/studio.py","tools/studio_data.py","tools/studio_app.py","tools/studio_storage.py","tools/studio_export.py","tools/studio_records.py","00 Аналитика.command"}<=files.keys()
             and all("studio/"+name in files for name in ("app.js","index.html","plots.js","compare.js","style.css","overview.js","race.js","progress.js")),
             "Неполный комплект аналитики.")
     for key, digest in files.items():
@@ -58,6 +64,7 @@ def verify(root=BUNDLE):
         require(not p.is_symlink() and p.is_file() and p.resolve().is_relative_to(root.resolve()) and sha(p)==digest,
                 f"Файл повреждён или изменён — {key}. Распакуйте архив заново.")
     require(all((APP/k).as_posix() in files for k in hashes(root/APP)), "В комплекте есть лишний код.")
+    require(str(versioning.read(root/APP/"manifest.ini"))==VERSION,"Версия HUD отличается от версии комплекта.")
     return len(files)
 
 def check_game(game):
@@ -265,7 +272,7 @@ def main():
             subprocess.run(["/usr/bin/open",str(target)],check=True)
         print(target)
     elif a.action=="verify":
-        print("Проверено файлов —",verify())
+        print(f"CorsaHUD {VERSION} · проверено файлов — {verify()}")
     else:
         print(manage(a.action,a.ac_root.expanduser().absolute(),a.docs.expanduser().absolute()))
 if __name__=="__main__":

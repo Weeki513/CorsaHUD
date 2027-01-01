@@ -35,7 +35,8 @@ def create(kit):
         config=plistlib.loads(info.read_bytes())
         config.update(CFBundleName='CorsaHUD Studio',CFBundleDisplayName='CorsaHUD Studio',
                       CFBundleIdentifier='app.corsahud.studio',CFBundleIconFile='Studio.icns',
-                      CFBundleShortVersionString='1.0',CFBundleVersion='1')
+                      CFBundleShortVersionString=manager.VERSION.split('-',1)[0],CFBundleVersion='1',
+                      CorsaHUDVersion=manager.VERSION)
         info.write_bytes(plistlib.dumps(config))
         # The existing 128px application PNG fits the native ic07 container.
         image=(kit/manager.APP/'icon.png').read_bytes()

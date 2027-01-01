@@ -1,14 +1,18 @@
 # CorsaHUD
 
+**Ранний доступ · серия 0.x** · [Как читать номера версий](docs/versioning.md)
+
 Приборы, радар, персональный тренер, пит-стратегия и анализ заездов для **Assetto Corsa**. Приложение работает на стороне игры через Custom Shaders Patch. Тренер сравнивает повороты с вашими собственными прохождениями. Телеметрия и история остаются на вашем компьютере.
 
-[**Скачать последний выпуск**](https://github.com/Weeki513/CorsaHUD/releases/latest) · [Руководство](docs/guide.md) · [Изменения](CHANGELOG.md) · [Сборка и тесты](CONTRIBUTING.md)
+[**Скачать текущую публичную версию**](https://github.com/Weeki513/CorsaHUD/releases/latest) · [Руководство](docs/guide.md) · [Изменения](CHANGELOG.md) · [Сборка и тесты](CONTRIBUTING.md)
 
 ![Пример показаний GT3. Скорость и прогноз топлива слева, радар с зазором 40 см по центру, шины и совет тренера справа.](docs/preview.png)
 
 *Пример отрисован кодом HUD на вымышленных данных. Расположение в игре зависит от камеры и разрешения.*
 
 ## Установка
+
+Публичная нумерация началась с 0.1.0 на базе прежней тестовой сборки 3.4.0. Старые 2.x и 3.x сохранены в архиве. Установите текущую версию поверх старой, история и настройки сохранятся.
 
 Готовый комплект предназначен для **macOS и CrossOver** с Assetto Corsa и **CSP 0.2.5**. Для установщика нужен Python 3.9 или новее. Интерфейс на русском.
 
@@ -33,7 +37,7 @@
 
 **CorsaHUD → Инженер → Топливо и старт → Предложить настройки перед стартом · R3**. В офлайн-практике, квалификации и гонке инженер показывает настройки перед выездом и после рестарта. Коротко нажмите R3, чтобы применить их. Дождитесь сверки с AC. На старте появится повторная проверка по машине. Обычный старт без R3 сохраняет текущие настройки. До старта можно вернуть исходные значения правым стиком вбок и нажатием R3.
 
-**В 3.4.0 откройте Инженер → Топливо и старт.** Для практики и квалификации инженер считает литры по оставшемуся времени. Для гонки он учитывает дистанцию и разброс личного расхода. При положительном прогнозе на финише инженер не вызывает в боксы за топливом. [Расчёт и ручной резерв](docs/guide.md#топливо-на-дистанцию).
+**Откройте Инженер → Топливо и старт.** Для практики и квалификации инженер считает литры по оставшемуся времени. Для гонки он учитывает дистанцию и разброс личного расхода. При положительном прогнозе на финише инженер не вызывает в боксы за топливом. [Расчёт и ручной резерв](docs/guide.md#топливо-на-дистанцию).
 
 При заметном износе первым подаёт сигнал тренер. На приборной панели видны текущие и максимальные уровни TC, TC2 и ABS вашей машины. [Как читать приборы и когда менять шины](docs/guide.md#радар-и-шины).
 
@@ -82,6 +86,6 @@
 
 ## English
 
-CorsaHUD is a Russian-language Lua HUD for the original Assetto Corsa. It includes an offline corner coach, a practice ghost, proximity radar, pit assistance and CorsaHUD Studio for offline practice and race analysis. Run `00 Аналитика.command` after driving to refresh your private report. The packaged installer targets macOS with CrossOver and CSP 0.2.5. See the [English quick start](docs/guide.md#english-quick-start) and [build instructions](CONTRIBUTING.md).
+CorsaHUD is an early access Russian-language Lua HUD for the original Assetto Corsa. It includes an offline corner coach, a practice ghost, proximity radar, pit assistance and CorsaHUD Studio for offline practice and race analysis. Run `00 Аналитика.command` after driving to refresh your private report. The packaged installer targets macOS with CrossOver and CSP 0.2.5. See the [English quick start](docs/guide.md#english-quick-start) and [build instructions](CONTRIBUTING.md).
 
 Independent community project. Assetto Corsa, Custom Shaders Patch, cars, tracks and game assets are not included.
